@@ -1,0 +1,33 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "cfiles",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-03-01",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  // 本地开发占位：全 0 UUID 是合法格式，让 wrangler dev 使用本地模拟的 D1。
+  // 部署时由 scripts/prepare-wrangler.mjs 从 GitHub Secrets 读取真实 ID 并
+  // 生成 wrangler.deploy.jsonc，原文件不会被修改，也不会提交任何真实 ID。
+  "d1_databases": [
+    {
+      "binding": "CFILES_DB",
+      "database_name": "cfiles",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // 默认桶名同样是占位值，部署时由 scripts/prepare-wrangler.mjs 根据
+  // R2_BUCKET_NAME 注入真实桶名。
+  "r2_buckets": [
+    {
+      "binding": "CFILES_BUCKET",
+      "bucket_name": "cfiles"
+    }
+  ],
+  "observability": {
+    "enabled": true
+  }
+}

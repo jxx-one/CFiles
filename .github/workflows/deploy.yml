@@ -1,0 +1,160 @@
+name: Deploy
+
+# 合并到 main 后自动部署；也可以从 Actions 页面手动触发。
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-main
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    name: Deploy to Cloudflare Workers
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # 部署前先确认三个必需密钥已配置。运行时缺失绑定时鉴权必须失败关闭，
+      # 但更早在这里失败可以避免部署出一个管理员密码为空的站点。
+      - name: Preflight required secrets
+        env:
+          CFILES_ADMIN_USERNAME: ${{ secrets.CFILES_ADMIN_USERNAME }}
+          CFILES_ADMIN_PASSWORD: ${{ secrets.CFILES_ADMIN_PASSWORD }}
+          CFILES_SESSION_SECRET: ${{ secrets.CFILES_SESSION_SECRET }}
+          CFILES_TOKEN_SECRET: ${{ secrets.CFILES_TOKEN_SECRET }}
+        run: |
+          set -euo pipefail
+          missing=0
+          check_secret() {
+            local name="$1"
+            local value="$2"
+            if [ -z "${value}" ]; then
+              echo "::error::缺少必需的 Secret：${name}，请在仓库 Secrets 中配置后再部署。"
+              return 1
+            fi
+            return 0
+          }
+          check_secret CFILES_ADMIN_USERNAME "${CFILES_ADMIN_USERNAME}" || missing=1
+          check_secret CFILES_ADMIN_PASSWORD "${CFILES_ADMIN_PASSWORD}" || missing=1
+          check_secret CFILES_SESSION_SECRET "${CFILES_SESSION_SECRET}" || missing=1
+          check_secret CFILES_TOKEN_SECRET "${CFILES_TOKEN_SECRET}" || missing=1
+          if [ "${missing}" -ne 0 ]; then
+            exit 1
+          fi
+          echo "必需密钥预检通过。"
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Test
+        run: npm test
+
+      - name: Build frontend
+        run: npm run build
+
+      - name: Generate deployment config
+        env:
+          CFILES_D1_DATABASE_ID: ${{ secrets.CFILES_D1_DATABASE_ID }}
+          R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
+        run: |
+          set -euo pipefail
+          node scripts/prepare-wrangler.mjs
+          echo "CFILES_BUILD_TIME=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
+
+      - name: Apply D1 migrations
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          npx wrangler d1 migrations apply CFILES_DB --remote --config wrangler.deploy.jsonc
+
+      # 第一次部署用于创建 Worker；此时还没有运行时密钥。
+      - name: Deploy Worker (first pass)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          npx wrangler deploy --config wrangler.deploy.jsonc \
+            --var "CFILES_BUILD_COMMIT:${GITHUB_SHA}" \
+            --var "CFILES_BUILD_TIME:${CFILES_BUILD_TIME}"
+
+      # 所有敏感值只从 GitHub Secrets 读取，通过 stdin 交给 wrangler，
+      # 不写入文件、不打印到日志。
+      - name: Upload Worker secrets
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CFILES_ADMIN_USERNAME: ${{ secrets.CFILES_ADMIN_USERNAME }}
+          CFILES_ADMIN_PASSWORD: ${{ secrets.CFILES_ADMIN_PASSWORD }}
+          CFILES_SESSION_SECRET: ${{ secrets.CFILES_SESSION_SECRET }}
+          CFILES_TOKEN_SECRET: ${{ secrets.CFILES_TOKEN_SECRET }}
+          R2_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
+          CFILES_PUBLIC_ORIGIN: ${{ secrets.CFILES_PUBLIC_ORIGIN }}
+        run: |
+          set -euo pipefail
+
+          put_secret() {
+            local name="$1"
+            local value="$2"
+            if [ -z "${value}" ]; then
+              echo "::error::缺少必需的 Secret：${name}"
+              exit 1
+            fi
+            printf '%s' "${value}" | npx wrangler secret put "${name}" --config wrangler.deploy.jsonc > /dev/null
+            echo "已写入 Worker Secret：${name}"
+          }
+
+          put_secret CFILES_ADMIN_USERNAME "${CFILES_ADMIN_USERNAME}"
+          put_secret CFILES_ADMIN_PASSWORD "${CFILES_ADMIN_PASSWORD}"
+          put_secret CFILES_SESSION_SECRET "${CFILES_SESSION_SECRET}"
+          put_secret CFILES_TOKEN_SECRET "${CFILES_TOKEN_SECRET}"
+          put_secret R2_ACCOUNT_ID "${R2_ACCOUNT_ID}"
+          put_secret R2_ACCESS_KEY_ID "${R2_ACCESS_KEY_ID}"
+          put_secret R2_SECRET_ACCESS_KEY "${R2_SECRET_ACCESS_KEY}"
+          put_secret R2_BUCKET_NAME "${R2_BUCKET_NAME}"
+          put_secret CFILES_PUBLIC_ORIGIN "${CFILES_PUBLIC_ORIGIN}"
+
+      - name: Configure R2 CORS
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
+          CFILES_PUBLIC_ORIGIN: ${{ secrets.CFILES_PUBLIC_ORIGIN }}
+        run: |
+          set -euo pipefail
+          node scripts/setup-r2-cors.mjs
+
+      # 密钥写入后会生成新版本；再部署一次确保 Worker 读取全部密钥。
+      - name: Deploy Worker (second pass)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          npx wrangler deploy --config wrangler.deploy.jsonc \
+            --var "CFILES_BUILD_COMMIT:${GITHUB_SHA}" \
+            --var "CFILES_BUILD_TIME:${CFILES_BUILD_TIME}"

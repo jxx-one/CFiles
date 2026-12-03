@@ -1,0 +1,34 @@
+# 本地开发环境变量示例。
+#
+# 复制为 `.dev.vars` 后按需修改：
+#   macOS / Linux: cp .dev.vars.example .dev.vars
+#   Windows:       copy .dev.vars.example .dev.vars
+#
+# `.dev.vars` 已被 .gitignore 忽略，不要提交真实密码或密钥。
+# 这些值只用于 `wrangler dev` 的本地环境，与线上 GitHub Secrets 无关。
+
+# 管理员登录账号（Web 界面和 WebDAV 共用）。
+CFILES_ADMIN_USERNAME="admin"
+
+# 管理员登录密码（Web 界面和 WebDAV 共用）。
+CFILES_ADMIN_PASSWORD="local-admin-password-change-me"
+
+# 管理员会话 Cookie 的签名密钥，至少 32 个字符。
+# 可用以下命令生成：
+#   node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
+CFILES_SESSION_SECRET="local-session-secret-at-least-32-characters-long"
+
+# 自然路径直链 Token 的签名密钥，至少 32 个字符。
+CFILES_TOKEN_SECRET="local-token-secret-at-least-32-characters-long"
+
+# 站点公开地址。本地开发保持 http://localhost:8787 即可。
+CFILES_PUBLIC_ORIGIN="http://localhost:8787"
+
+# R2 S3 API（可选）。
+# 本地开发建议全部留空：未配置 R2 密钥时，上传会自动降级为 Worker 中转模式，
+# 使用 wrangler 本地模拟的 R2，不需要真实 Cloudflare 凭据。
+# 如果确实要在本地测试预签名直传，再取消注释并填入真实值（注意不要提交）。
+# R2_ACCOUNT_ID=""
+# R2_ACCESS_KEY_ID=""
+# R2_SECRET_ACCESS_KEY=""
+# R2_BUCKET_NAME="cfiles"

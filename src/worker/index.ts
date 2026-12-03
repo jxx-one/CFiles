@@ -1,0 +1,654 @@
+import { Hono } from 'hono'
+import type { Context } from 'hono'
+import { defaultSiteSettings } from '../shared/site-config'
+import type { Env } from './env'
+import {
+  SESSION_COOKIE_NAME,
+  issueFileToken,
+  issueSession,
+  readSession,
+  requireAdmin,
+  verifyCredentials,
+} from './auth'
+import {
+  createFolder,
+  createTextFile,
+  deleteEntry,
+  moveEntry,
+  readTextContent,
+  renameEntry,
+  resolvePath,
+  setFolderPublic,
+  writeTextContent,
+} from './files/crud'
+import {
+  getEntry,
+  getStats,
+  listDirectory,
+  listPublicRoots,
+  searchEntries,
+} from './files/listing'
+import { decodePathSegments, encodePathForUrl } from './files/paths'
+import { handleRawRequest } from './files/raw'
+import { ApiError, handleError } from './http/errors'
+import { isSameOrigin, withSecurityHeaders } from './http/security'
+import {
+  UPLOAD_PART_SIZE_MIB,
+  getSiteSettings,
+  getUploadMode,
+  resetSiteSettings,
+  saveSiteSettings,
+} from './settings'
+import {
+  abortUpload,
+  completeUpload,
+  createUploadSession,
+  getPartUrl,
+  listActiveUploads,
+} from './uploads/sessions'
+import { workerUploadBody, workerUploadPart } from './uploads/worker-mode'
+import { handleWebDav } from './webdav'
+
+const app = new Hono<{ Bindings: Env }>()
+
+/** Delay applied to failed logins to slow down password guessing. */
+const LOGIN_FAILURE_DELAY_MS = 500
+
+type AppContext = Context<{ Bindings: Env }>
+
+/**
+ * Guards a mutating route: the caller must be an admin and, when the browser
+ * sends an `Origin` header, it must match the request origin.
+ */
+async function requireAdminMutation(c: AppContext): Promise<void> {
+  await requireAdmin(c.req.raw, c.env)
+  if (!isSameOrigin(c.req.raw)) {
+    throw new ApiError('FORBIDDEN', 403, '跨站请求被拒绝')
+  }
+}
+
+/**
+ * True for a browser CORS preflight: an `OPTIONS` request carrying both
+ * `Origin` and `Access-Control-Request-Method`. Plain WebDAV `OPTIONS`
+ * requests do not carry those headers and must keep their auth + DAV semantics.
+ */
+function isCorsPreflight(request: Request): boolean {
+  return (
+    request.method.toUpperCase() === 'OPTIONS' &&
+    request.headers.get('Origin') !== null &&
+    request.headers.get('Access-Control-Request-Method') !== null
+  )
+}
+
+/** Answers a browser preflight before WebDAV Basic authentication runs. */
+function corsPreflightResponse(request: Request): Response {
+  const requestedHeaders = request.headers.get('Access-Control-Request-Headers')
+  return new Response(null, {
+    status: 204,
+    headers: {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
+      'Access-Control-Allow-Headers': requestedHeaders ?? 'Range, If-None-Match',
+      'Access-Control-Max-Age': '86400',
+    },
+  })
+}
+
+/** Parses a JSON body, returning `null` when it is missing or malformed. */
+async function readJsonBody(c: AppContext): Promise<unknown> {
+  try {
+    return await c.req.json()
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Parses an optional JSON body. An empty body yields `undefined`, while a
+ * non-empty body that is not valid JSON is an `INVALID_BODY` error. Used by
+ * endpoints whose payload is optional (such as multipart completion).
+ */
+async function readOptionalJsonBody(c: AppContext): Promise<unknown | undefined> {
+  let text: string
+  try {
+    text = await c.req.text()
+  } catch {
+    throw invalidBody()
+  }
+  if (text.trim() === '') {
+    return undefined
+  }
+  try {
+    return JSON.parse(text)
+  } catch {
+    throw invalidBody()
+  }
+}
+
+/** True for a plain JSON object (not `null` and not an array). */
+function isJsonObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function invalidBody(): ApiError {
+  return new ApiError('INVALID_BODY', 400, '请求体格式不正确')
+}
+
+/**
+ * Parses an optional integer query parameter. Values that are not numbers stay
+ * `NaN` so the listing validators reject them as `INVALID_QUERY`.
+ */
+function parseQueryInteger(value: string | undefined): number | undefined {
+  return value === undefined ? undefined : Number(value)
+}
+
+/**
+ * Routes report failures through `ApiError`; this keeps the shared JSON error
+ * envelope for everything under `/api`.
+ */
+app.onError((error, c) => handleError(c, error))
+
+app.get('/api/health', (c) => c.json({ ok: true }))
+
+app.post('/api/auth/login', async (c) => {
+  if (!isSameOrigin(c.req.raw)) {
+    throw new ApiError('FORBIDDEN', 403, '跨站请求被拒绝')
+  }
+
+  let body: unknown = null
+  try {
+    body = await c.req.json()
+  } catch {
+    body = null
+  }
+
+  const username =
+    typeof body === 'object' && body !== null && 'username' in body
+      ? (body as { username?: unknown }).username
+      : undefined
+  const password =
+    typeof body === 'object' && body !== null && 'password' in body
+      ? (body as { password?: unknown }).password
+      : undefined
+
+  // Every login failure (missing field, wrong account or password) returns the
+  // same 401 after the same delay, so responses do not reveal which check failed.
+  // Failing closed here means an unconfigured (empty/missing) admin credential
+  // can never be entered.
+  const valid =
+    typeof username === 'string' &&
+    username !== '' &&
+    typeof password === 'string' &&
+    password !== '' &&
+    (await verifyCredentials(username, password, c.env))
+
+  if (!valid) {
+    await new Promise((resolve) => setTimeout(resolve, LOGIN_FAILURE_DELAY_MS))
+    throw new ApiError('UNAUTHORIZED', 401, '账号或密码错误')
+  }
+
+  // A missing session secret must not produce an unsigned cookie; fail with the
+  // same generic 500 the global error handler uses and send no Set-Cookie.
+  let setCookie: string
+  try {
+    setCookie = await issueSession(c.env)
+  } catch {
+    throw new ApiError('INTERNAL_ERROR', 500, '服务器内部错误')
+  }
+  c.header('Set-Cookie', setCookie)
+  return c.json({ ok: true })
+})
+
+app.post('/api/auth/logout', (c) => {
+  if (!isSameOrigin(c.req.raw)) {
+    throw new ApiError('FORBIDDEN', 403, '跨站请求被拒绝')
+  }
+
+  c.header(
+    'Set-Cookie',
+    `${SESSION_COOKIE_NAME}=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0`,
+  )
+  return c.json({ ok: true })
+})
+
+app.get('/api/auth/session', async (c) => {
+  const authenticated = await readSession(c.req.raw, c.env)
+  return c.json({ authenticated, isAdmin: authenticated })
+})
+
+/**
+ * Public runtime configuration: the merged site settings, how uploads should
+ * be performed, the advertised part size and build metadata. Secret values and
+ * R2 keys are never included.
+ */
+app.get('/api/config', async (c) => {
+  const settings = await getSiteSettings(c.env)
+  return c.json({
+    settings,
+    uploadMode: getUploadMode(c.env),
+    partSizeMiB: UPLOAD_PART_SIZE_MIB,
+    build: {
+      commit: c.env.CFILES_BUILD_COMMIT ?? '',
+      time: c.env.CFILES_BUILD_TIME ?? '',
+    },
+  })
+})
+
+/** Admin: read the merged settings together with the compiled-in defaults. */
+app.get('/api/settings', async (c) => {
+  await requireAdmin(c.req.raw, c.env)
+  const settings = await getSiteSettings(c.env)
+  return c.json({ settings, defaults: defaultSiteSettings })
+})
+
+/** Admin: validate and persist a settings patch, then return the merged result. */
+app.put('/api/settings', async (c) => {
+  await requireAdmin(c.req.raw, c.env)
+  if (!isSameOrigin(c.req.raw)) {
+    throw new ApiError('FORBIDDEN', 403, '跨站请求被拒绝')
+  }
+
+  let patch: unknown
+  try {
+    patch = await c.req.json()
+  } catch {
+    throw new ApiError('INVALID_SETTINGS', 400, '设置内容不是合法的 JSON')
+  }
+
+  const settings = await saveSiteSettings(c.env, patch)
+  return c.json({ settings })
+})
+
+/** Admin: delete the overrides and fall back to the compiled-in defaults. */
+app.post('/api/settings/reset', async (c) => {
+  await requireAdminMutation(c)
+  const settings = await resetSiteSettings(c.env)
+  return c.json({ settings })
+})
+
+/** Admin: create a folder. */
+app.post('/api/folder', async (c) => {
+  await requireAdminMutation(c)
+  const body = await readJsonBody(c)
+  if (!isJsonObject(body) || typeof body.parentPath !== 'string' || typeof body.name !== 'string') {
+    throw invalidBody()
+  }
+  const entry = await createFolder(c.env, body.parentPath, body.name)
+  return c.json({ entry }, 201)
+})
+
+/** Admin: create a UTF-8 text file. */
+app.post('/api/text-file', async (c) => {
+  await requireAdminMutation(c)
+  const body = await readJsonBody(c)
+  if (
+    !isJsonObject(body) ||
+    typeof body.parentPath !== 'string' ||
+    typeof body.name !== 'string' ||
+    typeof body.content !== 'string'
+  ) {
+    throw invalidBody()
+  }
+  const entry = await createTextFile(c.env, body.parentPath, body.name, body.content)
+  return c.json({ entry }, 201)
+})
+
+/**
+ * Admin: apply rename, then move, then folder-public changes. When several
+ * fields are present the resulting path is threaded through each step.
+ */
+app.patch('/api/file', async (c) => {
+  await requireAdminMutation(c)
+  const body = await readJsonBody(c)
+  if (!isJsonObject(body) || typeof body.path !== 'string') {
+    throw invalidBody()
+  }
+
+  const hasName = body.name !== undefined
+  const hasParentPath = body.parentPath !== undefined
+  const hasIsPublic = body.isPublic !== undefined
+  if (hasName && typeof body.name !== 'string') {
+    throw invalidBody()
+  }
+  if (hasParentPath && typeof body.parentPath !== 'string') {
+    throw invalidBody()
+  }
+  if (hasIsPublic && typeof body.isPublic !== 'boolean') {
+    throw invalidBody()
+  }
+
+  let entry = await resolvePath(c.env, body.path)
+  if (entry === null) {
+    throw new ApiError('NOT_FOUND', 404, '文件或文件夹不存在')
+  }
+  let currentPath = entry.path
+
+  if (hasName) {
+    entry = await renameEntry(c.env, currentPath, body.name as string)
+    currentPath = entry.path
+  }
+  if (hasParentPath) {
+    entry = await moveEntry(c.env, currentPath, body.parentPath as string)
+    currentPath = entry.path
+  }
+  if (hasIsPublic) {
+    entry = await setFolderPublic(c.env, currentPath, body.isPublic as boolean)
+  }
+
+  return c.json({ entry })
+})
+
+/** Admin: recursively delete an entry and its R2 objects. */
+app.delete('/api/file', async (c) => {
+  await requireAdminMutation(c)
+  const path = c.req.query('path')
+  if (path === undefined) {
+    throw invalidBody()
+  }
+  await deleteEntry(c.env, path)
+  return c.body(null, 204)
+})
+
+/** Admin: read a text file. */
+app.get('/api/content', async (c) => {
+  await requireAdmin(c.req.raw, c.env)
+  const path = c.req.query('path')
+  if (path === undefined) {
+    throw invalidBody()
+  }
+  const content = await readTextContent(c.env, path)
+  return c.json(content)
+})
+
+/** Admin: overwrite a text file, guarded by the client's `baseUpdatedAt`. */
+app.put('/api/content', async (c) => {
+  await requireAdminMutation(c)
+  const body = await readJsonBody(c)
+  if (
+    !isJsonObject(body) ||
+    typeof body.path !== 'string' ||
+    typeof body.content !== 'string' ||
+    typeof body.baseUpdatedAt !== 'number' ||
+    !Number.isFinite(body.baseUpdatedAt)
+  ) {
+    throw invalidBody()
+  }
+  const entry = await writeTextContent(c.env, body.path, body.content, body.baseUpdatedAt)
+  return c.json({ entry })
+})
+
+/** Public or admin: list a directory with breadcrumbs, README and paging. */
+app.get('/api/list', async (c) => {
+  const path = c.req.query('path')
+  if (path === undefined) {
+    throw new ApiError('INVALID_QUERY', 400, '缺少 path 参数')
+  }
+  const isAdmin = await readSession(c.req.raw, c.env)
+  const result = await listDirectory(c.env, path, {
+    page: parseQueryInteger(c.req.query('page')),
+    pageSize: parseQueryInteger(c.req.query('pageSize')),
+    sort: c.req.query('sort'),
+    order: c.req.query('order'),
+    isAdmin,
+  })
+  return c.json(result)
+})
+
+/** Public: the entry points shown on a guest's home page. */
+app.get('/api/public-roots', async (c) => {
+  return c.json({ items: await listPublicRoots(c.env) })
+})
+
+/** Public or admin: search names, filtered to readable entries for guests. */
+app.get('/api/search', async (c) => {
+  const q = c.req.query('q')
+  if (q === undefined) {
+    throw new ApiError('INVALID_QUERY', 400, '缺少 q 参数')
+  }
+  const isAdmin = await readSession(c.req.raw, c.env)
+  const result = await searchEntries(c.env, q, {
+    page: parseQueryInteger(c.req.query('page')),
+    pageSize: parseQueryInteger(c.req.query('pageSize')),
+    isAdmin,
+  })
+  return c.json(result)
+})
+
+/** Admin: dashboard counters, MIME buckets and the ten newest files. */
+app.get('/api/stats', async (c) => {
+  await requireAdmin(c.req.raw, c.env)
+  return c.json(await getStats(c.env))
+})
+
+/** Public or admin: metadata for one entry; unreadable guest paths are 404. */
+app.get('/api/file', async (c) => {
+  const path = c.req.query('path')
+  if (path === undefined) {
+    throw new ApiError('INVALID_QUERY', 400, '缺少 path 参数')
+  }
+  const isAdmin = await readSession(c.req.raw, c.env)
+  const entry = await getEntry(c.env, path, isAdmin)
+  return c.json({ entry })
+})
+
+/**
+ * Admin: issue a time-limited direct-link token for exactly one file. The
+ * returned URL embeds the token as a query parameter; tokens never authorize
+ * folders, listings, search or edits.
+ */
+app.post('/api/token', async (c) => {
+  await requireAdminMutation(c)
+  const body = await readJsonBody(c)
+  if (!isJsonObject(body) || typeof body.path !== 'string') {
+    throw invalidBody()
+  }
+
+  const entry = await resolvePath(c.env, body.path)
+  if (entry === null) {
+    throw new ApiError('NOT_FOUND', 404, '文件或文件夹不存在')
+  }
+  if (entry.kind !== 'file') {
+    throw new ApiError('NOT_A_FILE', 400, '只能为文件生成下载链接')
+  }
+
+  const settings = await getSiteSettings(c.env)
+  const token = await issueFileToken(c.env, entry.path, settings.tokenTtlHours)
+  const origin = (c.env.CFILES_PUBLIC_ORIGIN ?? new URL(c.req.url).origin).replace(/\/$/, '')
+  const url = `${origin}${encodePathForUrl(entry.path)}?token=${encodeURIComponent(token)}`
+  const expiresAt = Date.now() + settings.tokenTtlHours * 3600_000
+
+  return c.json({ url, token, expiresAt })
+})
+
+/* -------------------------------------------------------------------------- */
+/* Upload sessions                                                            */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Admin: start an upload session. The response tells the client whether the
+ * file is a single PUT or a multipart upload and whether bytes go directly to
+ * R2 (presigned) or through the Worker.
+ */
+app.post('/api/uploads', async (c) => {
+  await requireAdminMutation(c)
+  const body = await readJsonBody(c)
+  if (
+    !isJsonObject(body) ||
+    typeof body.parentPath !== 'string' ||
+    typeof body.name !== 'string' ||
+    typeof body.size !== 'number'
+  ) {
+    throw invalidBody()
+  }
+
+  const contentType = body.contentType
+  if (contentType !== undefined && typeof contentType !== 'string') {
+    throw invalidBody()
+  }
+  const fingerprint = body.fingerprint
+  if (fingerprint !== undefined && typeof fingerprint !== 'string') {
+    throw invalidBody()
+  }
+
+  const result = await createUploadSession(c.env, {
+    parentPath: body.parentPath,
+    name: body.name,
+    size: body.size,
+    contentType,
+    fingerprint,
+  })
+  return c.json(result, 201)
+})
+
+/** Admin: list resumable upload sessions under a folder. */
+app.get('/api/uploads', async (c) => {
+  await requireAdmin(c.req.raw, c.env)
+  const parentPath = c.req.query('parentPath')
+  if (parentPath === undefined) {
+    throw invalidBody()
+  }
+  return c.json({ items: await listActiveUploads(c.env, parentPath) })
+})
+
+/** Admin: sign a PUT URL for one multipart part (presigned transport only). */
+app.get('/api/uploads/:id/part-url', async (c) => {
+  await requireAdmin(c.req.raw, c.env)
+  const raw = c.req.query('partNumber')
+  const partNumber = raw === undefined || raw.trim() === '' ? Number.NaN : Number(raw)
+  if (!Number.isInteger(partNumber)) {
+    throw new ApiError('INVALID_PART', 400, '分片编号不正确')
+  }
+  const url = await getPartUrl(c.env, c.req.param('id'), partNumber)
+  return c.json({ url })
+})
+
+/** Admin: finalize an upload and create the file entry. */
+app.post('/api/uploads/:id/complete', async (c) => {
+  await requireAdminMutation(c)
+  const body = await readOptionalJsonBody(c)
+
+  let parts: { partNumber: number; etag: string }[] | undefined
+  if (body !== undefined) {
+    if (!isJsonObject(body)) {
+      throw invalidBody()
+    }
+    if (body.parts !== undefined) {
+      if (!Array.isArray(body.parts)) {
+        throw invalidBody()
+      }
+      parts = body.parts.map((part) => {
+        if (
+          !isJsonObject(part) ||
+          typeof part.partNumber !== 'number' ||
+          !Number.isInteger(part.partNumber) ||
+          typeof part.etag !== 'string'
+        ) {
+          throw invalidBody()
+        }
+        return { partNumber: part.partNumber, etag: part.etag }
+      })
+    }
+  }
+
+  const entry = await completeUpload(c.env, c.req.param('id'), parts)
+  return c.json({ entry })
+})
+
+/** Admin: cancel a pending upload and free its storage. */
+app.post('/api/uploads/:id/abort', async (c) => {
+  await requireAdminMutation(c)
+  await abortUpload(c.env, c.req.param('id'))
+  return c.body(null, 204)
+})
+
+/** Admin (Worker transport): stream a single-file upload body into R2. */
+app.put('/api/dev/uploads/:id/body', async (c) => {
+  await requireAdminMutation(c)
+  await workerUploadBody(c.env, c.req.param('id'), c.req.raw.body)
+  return c.body(null, 204)
+})
+
+/** Admin (Worker transport): stream one multipart part into R2. */
+app.put('/api/dev/uploads/:id/parts/:n', async (c) => {
+  await requireAdminMutation(c)
+  const raw = c.req.param('n')
+  const partNumber = raw.trim() === '' ? Number.NaN : Number(raw)
+  if (!Number.isInteger(partNumber)) {
+    throw new ApiError('INVALID_PART', 400, '分片编号不正确')
+  }
+  const etag = await workerUploadPart(c.env, c.req.param('id'), partNumber, c.req.raw.body)
+  return c.json({ partNumber, etag })
+})
+
+/**
+ * WebDAV methods. Registered before the raw GET/HEAD catch-all so mounting the
+ * drive never shadows the JSON API or the static assets. Everything else is
+ * delegated to `handleWebDav`, which enforces Basic Auth for every method.
+ */
+app.on(
+  ['OPTIONS', 'PROPFIND', 'PROPPATCH', 'MKCOL', 'PUT', 'DELETE', 'MOVE', 'COPY', 'LOCK', 'UNLOCK'],
+  '/*',
+  async (c) => {
+    const pathname = new URL(c.req.url).pathname
+
+    if (pathname === '/api' || pathname.startsWith('/api/')) {
+      return c.json({ error: 'Not Found' }, 404)
+    }
+    if (pathname === '/assets' || pathname.startsWith('/assets/')) {
+      return new Response(null, { status: 404 })
+    }
+
+    if (isCorsPreflight(c.req.raw)) {
+      return corsPreflightResponse(c.req.raw)
+    }
+
+    return handleWebDav(c, c.env)
+  },
+)
+
+/**
+ * Natural-path direct links (`/目录/文件`) and folder redirects. Registered
+ * after every `/api/*` GET route so it can never shadow the JSON API. Reserved
+ * asset paths and API paths fall through to `notFound` (ASSETS + JSON 404).
+ */
+app.on(['GET', 'HEAD'], '/*', async (c) => {
+  const pathname = new URL(c.req.url).pathname
+
+  if (
+    pathname === '/' ||
+    pathname === '/index.html' ||
+    pathname === '/favicon.ico' ||
+    pathname === '/assets' ||
+    pathname.startsWith('/assets/')
+  ) {
+    return c.notFound()
+  }
+  if (pathname === '/api' || pathname.startsWith('/api/')) {
+    return c.notFound()
+  }
+
+  // Decoding is shared with WebDAV: separators, empty segments (other than a
+  // single trailing slash) and `.`/`..` never survive into a lookup.
+  const segments = decodePathSegments(pathname)
+  if (segments === null || segments.length === 0) {
+    return c.notFound()
+  }
+
+  return handleRawRequest(c, c.env, `/${segments.join('/')}`)
+})
+
+// Every unmatched request falls through to here. API paths get a JSON 404 so
+// clients never receive the SPA HTML, while everything else is served by the
+// Static Assets binding with the HTML hardening headers. Because this is a
+// notFound handler (not a catch-all route), routes registered by later modules
+// always take precedence.
+app.notFound(async (c) => {
+  const path = c.req.path
+  if (path === '/api' || path.startsWith('/api/')) {
+    return c.json({ error: 'Not Found' }, 404)
+  }
+  const response = await c.env.ASSETS.fetch(c.req.raw)
+  return withSecurityHeaders(response, c.env)
+})
+
+export default app

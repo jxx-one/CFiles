@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.wrangler/
+.superpowers/
+.dev.vars
+wrangler.deploy.jsonc
+*.local
+.DS_Store
+coverage/
