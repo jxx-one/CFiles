@@ -75,6 +75,56 @@ const XML_CONTENT_TYPE = 'application/xml; charset=utf-8'
 /** Content-Type stored when a PUT does not provide one. */
 const DEFAULT_CONTENT_TYPE = 'application/octet-stream'
 
+/**
+ * Reads a request body whose length is not declared (`Transfer-Encoding:
+ * chunked`) into a fixed-length buffer.
+ *
+ * R2's `put()` rejects a `ReadableStream` without a known length with
+ * "Provided readable stream must have a known length", so a chunked upload can
+ * never be streamed straight through. Many WebDAV clients (backup tools in
+ * particular) stream their payload this way, which made every backup fail with
+ * a 500 even though the connection test passed.
+ *
+ * The buffer is capped at `PUT_MAX_BYTES`: an undeclared length cannot be
+ * checked up front, so the cap is enforced while reading and the upload aborts
+ * as soon as it is exceeded.
+ */
+async function bufferUnknownLengthBody(
+  body: ReadableStream<Uint8Array>,
+): Promise<Uint8Array | null> {
+  const reader = body.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) {
+        break
+      }
+      if (value === undefined) {
+        continue
+      }
+      total += value.byteLength
+      if (total > PUT_MAX_BYTES) {
+        await reader.cancel().catch(() => undefined)
+        return null
+      }
+      chunks.push(value)
+    }
+  } finally {
+    reader.releaseLock()
+  }
+
+  const merged = new Uint8Array(total)
+  let offset = 0
+  for (const chunk of chunks) {
+    merged.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return merged
+}
+
 interface DecodedPath {
   /** Normalized absolute path without a trailing slash (root is `/`). */
   path: string
@@ -461,8 +511,23 @@ async function handlePut(c: AppContext, env: Env, target: DecodedPath): Promise<
   }
 
   // The request body is handed to R2 untouched; it is never buffered in the
-  // Worker. A null body is a valid empty file.
-  const stream = c.req.raw.body ?? new Uint8Array(0)
+  // Worker. A null body is a valid empty file. When the client omits
+  // Content-Length (chunked streaming, common for backup tools) R2 refuses the
+  // stream because its length is unknown, so such a body is buffered first.
+  const declaredLength = c.req.header('content-length')
+  const rawBody = c.req.raw.body
+  let stream: ReadableStream<Uint8Array> | Uint8Array
+  if (rawBody === null) {
+    stream = new Uint8Array(0)
+  } else if (declaredLength === undefined || declaredLength.trim() === '') {
+    const buffered = await bufferUnknownLengthBody(rawBody)
+    if (buffered === null) {
+      return plain(413, 'File exceeds the 100 MiB upload limit')
+    }
+    stream = buffered
+  } else {
+    stream = rawBody
+  }
   const headerType = (c.req.header('content-type') ?? '').trim()
   const requestContentType = headerType === '' ? null : headerType
   const db = getDb(env)

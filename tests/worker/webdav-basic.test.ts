@@ -393,6 +393,42 @@ describe('PUT', () => {
     expect(await object?.text()).toBe('')
   })
 
+  // R2's put() rejects a stream whose length is unknown ("Provided readable
+  // stream must have a known length"). Backup clients stream their payload with
+  // Transfer-Encoding: chunked, so the Worker buffers such a body before writing
+  // it; without that every backup failed with a 500 while the connection test
+  // kept passing.
+  it('accepts a body sent without Content-Length and stores every byte', async () => {
+    const payload = new TextEncoder().encode('chunked payload '.repeat(64))
+
+    const response = await SELF.fetch(`${ORIGIN}/chunked.bin`, {
+      method: 'PUT',
+      headers: {
+        Authorization: basicAuth(),
+        'Content-Type': 'application/octet-stream',
+        'Transfer-Encoding': 'chunked',
+      },
+      body: new ReadableStream({
+        start(controller) {
+          // Several chunks so the buffering path is actually exercised.
+          for (let offset = 0; offset < payload.byteLength; offset += 128) {
+            controller.enqueue(payload.slice(offset, offset + 128))
+          }
+          controller.close()
+        },
+      }),
+      // Required by the runtime so it does not attach Content-Length itself.
+      duplex: 'half',
+    } as RequestInit)
+
+    expect(response.status).toBe(201)
+
+    const entry = await resolvePath(env, '/chunked.bin')
+    expect(entry?.size).toBe(payload.byteLength)
+    const object = await env.CFILES_BUCKET.get(entry?.r2Key ?? '')
+    expect(new Uint8Array((await object?.arrayBuffer()) ?? new ArrayBuffer(0))).toEqual(payload)
+  })
+
   it('overwrites an existing file in place, updating bytes and size', async () => {
     await davRequest('PUT', '/note.txt', {
       body: 'old',
