@@ -1,19 +1,18 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createVuetify } from 'vuetify'
-import * as components from 'vuetify/components'
-import * as directives from 'vuetify/directives'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import SettingsForm from '../../src/client/components/SettingsForm.vue'
 import { useSettingsStore } from '../../src/client/stores/settings'
 import {
   THEME_STORAGE_KEY,
   applyCssVars,
-  applyTheme,
-  buildTheme,
-  readThemePreference,
-  resolveDefaultTheme,
-  toggleTheme,
+  cycleThemeMode,
+  initTheme,
+  readThemeMode,
+  resolveTheme,
+  setThemeMode,
+  systemPrefersDark,
 } from '../../src/client/theme'
 import { defaultSiteSettings } from '../../src/shared/site-config'
 import type { SiteSettings } from '../../src/shared/types'
@@ -38,10 +37,6 @@ function createMemoryStorage(): Storage {
       data.set(key, String(value))
     },
   }
-}
-
-function createTestVuetify() {
-  return createVuetify({ components, directives })
 }
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -78,8 +73,14 @@ function restoreMatchMedia(): void {
   })
 }
 
+function resetDocumentTheme(): void {
+  document.documentElement.removeAttribute('data-theme')
+  document.documentElement.classList.remove('dark')
+}
+
 beforeEach(() => {
   restoreMatchMedia()
+  vi.stubGlobal('localStorage', createMemoryStorage())
 })
 
 afterEach(() => {
@@ -88,49 +89,31 @@ afterEach(() => {
 })
 
 describe('theme helpers', () => {
-  it('buildTheme maps the configured colors into Vuetify light and dark themes', () => {
-    const settings = cloneSettings()
-    settings.theme.light = { primary: '#112233', secondary: '#445566' }
-    settings.theme.dark = { primary: '#778899', secondary: '#aabbcc' }
-
-    const theme = buildTheme(settings)
-
-    expect(theme.light.dark).toBe(false)
-    expect(theme.light.colors).toMatchObject({
-      primary: '#112233',
-      secondary: '#445566',
-    })
-    expect(theme.dark.dark).toBe(true)
-    expect(theme.dark.colors).toMatchObject({
-      primary: '#778899',
-      secondary: '#aabbcc',
-    })
-  })
-
-  it('resolveDefaultTheme follows explicit modes and the system preference', () => {
-    expect(resolveDefaultTheme('light')).toBe('light')
-    expect(resolveDefaultTheme('dark')).toBe('dark')
-
+  it('resolveTheme follows explicit modes and the system preference', () => {
     stubMatchMedia(true)
-    expect(resolveDefaultTheme('system')).toBe('dark')
+    expect(resolveTheme('light')).toBe('light')
+    expect(resolveTheme('dark')).toBe('dark')
+    expect(resolveTheme('auto')).toBe('dark')
 
     stubMatchMedia(false)
-    expect(resolveDefaultTheme('system')).toBe('light')
+    expect(resolveTheme('auto')).toBe('light')
   })
 
-  it('resolveDefaultTheme falls back to light when matchMedia is unavailable', () => {
+  it('resolveTheme falls back to light when matchMedia is unavailable', () => {
     Object.defineProperty(window, 'matchMedia', {
       configurable: true,
       writable: true,
       value: undefined,
     })
 
-    expect(resolveDefaultTheme('system')).toBe('light')
+    expect(systemPrefersDark()).toBe(false)
+    expect(resolveTheme('auto')).toBe('light')
   })
 
-  it('applyCssVars writes backgrounds, glass levels and the document title', () => {
+  it('applyCssVars writes brand colors, background and glass levels', () => {
     const settings = cloneSettings()
     settings.title = '我的网盘'
+    settings.theme.light = { primary: '#101010', secondary: '#202020' }
     settings.background = {
       light: 'https://cdn.example.com/light.jpg',
       dark: '/assets/dark.jpg',
@@ -140,10 +123,11 @@ describe('theme helpers', () => {
     const root = document.createElement('div')
     applyCssVars(settings, root)
 
-    expect(root.style.getPropertyValue('--cfiles-bg-light')).toBe(
+    expect(root.style.getPropertyValue('--primary')).toBe('#101010')
+    expect(root.style.getPropertyValue('--secondary')).toBe('#202020')
+    expect(root.style.getPropertyValue('--cfiles-bg')).toBe(
       'url("https://cdn.example.com/light.jpg")',
     )
-    expect(root.style.getPropertyValue('--cfiles-bg-dark')).toBe('url("/assets/dark.jpg")')
     expect(root.style.getPropertyValue('--cfiles-glass-appbar')).toBe('0.5')
     expect(root.style.getPropertyValue('--cfiles-glass-filelist')).toBe('0.25')
     expect(root.style.getPropertyValue('--cfiles-glass-preview')).toBe('1')
@@ -158,67 +142,52 @@ describe('theme helpers', () => {
     const root = document.createElement('div')
     applyCssVars(settings, root)
 
-    expect(root.style.getPropertyValue('--cfiles-bg-light')).toBe('none')
-    expect(root.style.getPropertyValue('--cfiles-bg-dark')).toBe('none')
+    expect(root.style.getPropertyValue('--cfiles-bg')).toBe('none')
     expect(document.title).toBe('CFiles')
   })
 
-  it('applyTheme updates Vuetify theme colors and the active theme name', () => {
-    const settings = cloneSettings()
-    settings.theme.light = { primary: '#101010', secondary: '#202020' }
-    settings.theme.dark = { primary: '#303030', secondary: '#404040' }
-    settings.defaultTheme = 'dark'
+  it('setThemeMode writes data-theme, the dark class and the stored choice', () => {
+    resetDocumentTheme()
+    stubMatchMedia(false)
 
-    const vuetify = createTestVuetify()
-    applyTheme(vuetify.theme, settings)
+    setThemeMode('dark')
+    expect(document.documentElement.dataset.theme).toBe('dark')
+    expect(document.documentElement.classList.contains('dark')).toBe(true)
+    expect(readThemeMode()).toBe('dark')
 
-    expect(vuetify.theme.themes.value.light?.colors.primary).toBe('#101010')
-    expect(vuetify.theme.themes.value.light?.colors.secondary).toBe('#202020')
-    expect(vuetify.theme.themes.value.dark?.colors.primary).toBe('#303030')
-    expect(vuetify.theme.themes.value.dark?.colors.secondary).toBe('#404040')
-    expect(vuetify.theme.global.name.value).toBe('dark')
+    setThemeMode('light')
+    expect(document.documentElement.dataset.theme).toBe('light')
+    expect(document.documentElement.classList.contains('dark')).toBe(false)
+    expect(readThemeMode()).toBe('light')
   })
 
-  it('toggleTheme switches the active theme and persists the preference', () => {
-    vi.stubGlobal('localStorage', createMemoryStorage())
-    const vuetify = createTestVuetify()
-    expect(vuetify.theme.global.name.value).toBe('light')
+  it('auto mode follows the system preference', () => {
+    resetDocumentTheme()
+    stubMatchMedia(true)
 
-    expect(toggleTheme(vuetify.theme)).toBe('dark')
-    expect(vuetify.theme.global.name.value).toBe('dark')
-    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('dark')
-    expect(readThemePreference()).toBe('dark')
+    setThemeMode('auto')
+    expect(document.documentElement.dataset.theme).toBe('dark')
+    expect(readThemeMode()).toBe('auto')
 
-    expect(toggleTheme(vuetify.theme)).toBe('light')
-    expect(vuetify.theme.global.name.value).toBe('light')
-    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('light')
+    stubMatchMedia(false)
+    setThemeMode('auto')
+    expect(document.documentElement.dataset.theme).toBe('light')
   })
 
-  it('applyTheme respects an explicit preference over the site default', () => {
-    vi.stubGlobal('localStorage', createMemoryStorage())
-    localStorage.setItem(THEME_STORAGE_KEY, 'dark')
-
-    const settings = cloneSettings()
-    settings.defaultTheme = 'light'
-    const vuetify = createTestVuetify()
-
-    applyTheme(vuetify.theme, settings)
-
-    expect(vuetify.theme.global.name.value).toBe('dark')
+  it('cycles light → dark → auto', () => {
+    stubMatchMedia(false)
+    setThemeMode('light')
+    expect(cycleThemeMode()).toBe('dark')
+    expect(cycleThemeMode()).toBe('auto')
+    expect(cycleThemeMode()).toBe('light')
   })
 
-  it('ignores an invalid stored preference', () => {
-    vi.stubGlobal('localStorage', createMemoryStorage())
+  it('ignores an invalid stored preference and uses the fallback', () => {
     localStorage.setItem(THEME_STORAGE_KEY, 'sepia')
 
-    expect(readThemePreference()).toBeNull()
-
-    const settings = cloneSettings()
-    settings.defaultTheme = 'dark'
-    const vuetify = createTestVuetify()
-    applyTheme(vuetify.theme, settings)
-
-    expect(vuetify.theme.global.name.value).toBe('dark')
+    expect(readThemeMode()).toBeNull()
+    expect(initTheme('dark')).toBe('dark')
+    expect(document.documentElement.dataset.theme).toBe('dark')
   })
 })
 
@@ -228,7 +197,9 @@ describe('settings store', () => {
     remote.title = '远端站点'
     const defaults = cloneSettings()
     defaults.title = '默认标题'
-    const fetchMock = vi.fn(async (_input: unknown) => jsonResponse({ settings: remote, defaults }))
+    const fetchMock = vi.fn(async (_input: unknown) =>
+      jsonResponse({ settings: remote, defaults }),
+    )
     vi.stubGlobal('fetch', fetchMock)
 
     const pinia = createPinia()
@@ -323,18 +294,25 @@ describe('settings store', () => {
   })
 })
 
-function mountForm(settings: SiteSettings = cloneSettings()) {
+async function mountForm(settings: SiteSettings = cloneSettings()) {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/', component: { template: '<div />' } }],
+  })
+  await router.push('/')
+  await router.isReady()
+
   return mount(SettingsForm, {
     props: { modelValue: settings },
-    global: { plugins: [createTestVuetify(), createPinia()] },
+    global: { plugins: [createPinia(), router] },
   })
 }
 
 describe('SettingsForm', () => {
   it('rejects an invalid color and disables saving', async () => {
-    const wrapper = mountForm()
+    const wrapper = await mountForm()
 
-    await wrapper.get('[data-testid="primary"] input').setValue('red')
+    await wrapper.get('[data-testid="primary"]').setValue('red')
     await flushPromises()
 
     expect(wrapper.text()).toContain('#RRGGBB')
@@ -342,29 +320,33 @@ describe('SettingsForm', () => {
   })
 
   it('rejects a javascript: logo URL and disables saving', async () => {
-    const wrapper = mountForm()
+    const wrapper = await mountForm()
 
-    await wrapper.get('[data-testid="logo-light"] input').setValue('javascript:alert(1)')
+    await wrapper
+      .get('[data-testid="logo-light"]')
+      .setValue('javascript:alert(1)')
     await flushPromises()
 
     expect(wrapper.text()).toContain('http:// 或 https://')
     expect(wrapper.get('[data-testid="save"]').attributes('disabled')).toBeDefined()
   })
 
-  it('rejects a pageSize below the server minimum', async () => {
-    const wrapper = mountForm()
+  it('clamps a pageSize below the server minimum instead of saving it', async () => {
+    const wrapper = await mountForm()
 
-    await wrapper.get('[data-testid="pageSize"] input').setValue('0')
+    const input = wrapper.get('[data-testid="pageSize"] input')
+    await input.setValue('0')
     await flushPromises()
 
-    expect(wrapper.text()).toContain('10–500')
-    expect(wrapper.get('[data-testid="save"]').attributes('disabled')).toBeDefined()
+    // el-input-number 会把越界输入夹到 min，非法值根本进不到草稿里。
+    expect((input.element as HTMLInputElement).value).toBe('10')
+    expect(wrapper.get('[data-testid="save"]').attributes('disabled')).toBeUndefined()
   })
 
   it('emits save with the edited draft', async () => {
-    const wrapper = mountForm()
+    const wrapper = await mountForm()
 
-    await wrapper.get('[data-testid="title"] input').setValue('新的站点标题')
+    await wrapper.get('[data-testid="title"]').setValue('新的站点标题')
     await flushPromises()
     await wrapper.get('[data-testid="save"]').trigger('click')
 
@@ -375,9 +357,9 @@ describe('SettingsForm', () => {
   })
 
   it('emits preview when a field changes', async () => {
-    const wrapper = mountForm()
+    const wrapper = await mountForm()
 
-    await wrapper.get('[data-testid="title"] input').setValue('实时预览')
+    await wrapper.get('[data-testid="title"]').setValue('实时预览')
     await flushPromises()
 
     const events = wrapper.emitted('preview')
@@ -387,14 +369,14 @@ describe('SettingsForm', () => {
   })
 
   it('does not emit preview while the draft is invalid', async () => {
-    const wrapper = mountForm()
+    const wrapper = await mountForm()
     expect(wrapper.emitted('preview')).toBeUndefined()
 
-    await wrapper.get('[data-testid="primary"] input').setValue('red')
+    await wrapper.get('[data-testid="primary"]').setValue('red')
     await flushPromises()
     expect(wrapper.emitted('preview')).toBeUndefined()
 
-    await wrapper.get('[data-testid="primary"] input').setValue('#123456')
+    await wrapper.get('[data-testid="primary"]').setValue('#123456')
     await flushPromises()
 
     const events = wrapper.emitted('preview')
@@ -404,7 +386,7 @@ describe('SettingsForm', () => {
   })
 
   it('emits reset when the reset button is clicked', async () => {
-    const wrapper = mountForm()
+    const wrapper = await mountForm()
 
     await wrapper.get('[data-testid="reset"]').trigger('click')
 

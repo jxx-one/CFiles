@@ -1,19 +1,38 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { useTheme } from 'vuetify'
+import Icon from '../components/ui/Icon.vue'
 import { useAuthStore } from '../stores/auth'
 import { useSettingsStore } from '../stores/settings'
-import { toggleTheme } from '../theme'
+import { useTheme } from '../theme'
 
 const auth = useAuthStore()
 const settingsStore = useSettingsStore()
-const theme = useTheme()
 const router = useRouter()
+const { mode, cycle, isDark } = useTheme()
+
+const siteTitle = computed(() => settingsStore.effective.title || 'CFiles')
+const footer = computed(() => settingsStore.effective.footer)
+
+const logoUrl = computed(() => {
+  const logo = settingsStore.effective.logo
+  return isDark.value ? logo.dark : logo.light
+})
+
+const themeIcon = computed(() => {
+  if (mode.value === 'light') return 'mdi-weather-sunny'
+  if (mode.value === 'dark') return 'mdi-weather-night'
+  return 'mdi-monitor'
+})
+
+const themeLabel = computed(() => {
+  if (mode.value === 'light') return '浅色模式（点击切深色）'
+  if (mode.value === 'dark') return '深色模式（点击切自动）'
+  return '跟随系统（点击切浅色）'
+})
 
 const searchQuery = ref('')
 
-/** 顶栏搜索：只提交非空关键词，条件放进路由便于分享和刷新。 */
 function submitSearch(): void {
   const q = searchQuery.value.trim()
   if (q === '') {
@@ -21,111 +40,228 @@ function submitSearch(): void {
   }
   void router.push({ path: '/search', query: { q } })
 }
-
-const siteTitle = computed(() => settingsStore.effective.title || 'CFiles')
-
-const isDark = computed(() => theme.global.name.value === 'dark')
-
-const logoUrl = computed(() => {
-  const logo = settingsStore.effective.logo
-  return isDark.value ? logo.dark : logo.light
-})
-
-const footer = computed(() => settingsStore.effective.footer)
-
-/** 手动切换明暗主题并写入 localStorage。 */
-function handleToggleTheme(): void {
-  toggleTheme(theme)
-}
 </script>
 
 <template>
-  <v-app-bar flat border class="cfiles-glass-appbar">
-    <v-app-bar-title>
-      <router-link
-        to="/"
-        class="d-inline-flex align-center ga-2 text-decoration-none text-high-emphasis"
-      >
-        <img
-          v-if="logoUrl"
-          :src="logoUrl"
-          alt="站点 Logo"
-          height="24"
-          class="flex-shrink-0"
-        />
-        <v-icon v-else icon="mdi-cloud" color="primary" size="24" />
-        <span>{{ siteTitle }}</span>
+  <div class="guest-shell">
+    <header class="guest-topbar">
+      <router-link to="/" class="brand">
+        <img v-if="logoUrl" :src="logoUrl" alt="" class="brand-img" />
+        <Icon v-else icon="mdi-cloud" :size="24" class="brand-mark" />
+        <span class="brand-text">{{ siteTitle }}</span>
       </router-link>
-    </v-app-bar-title>
 
-    <v-spacer />
+      <div class="spacer" />
 
-    <div class="d-none d-sm-flex align-center ga-2 me-2">
-      <v-text-field
-        v-model="searchQuery"
-        density="compact"
-        variant="solo-inverted"
-        flat
-        hide-details
-        placeholder="搜索"
-        prepend-inner-icon="mdi-magnify"
-        style="max-width: 240px"
-        data-testid="guest-search"
-        @keydown.enter="submitSearch"
-      />
-      <v-btn
-        icon="mdi-magnify"
-        variant="text"
-        aria-label="搜索"
-        title="搜索"
-        data-testid="guest-search-button"
-        @click="submitSearch"
-      />
-    </div>
-    <v-btn
-      class="d-sm-none"
-      icon="mdi-magnify"
-      variant="text"
-      aria-label="搜索"
-      title="搜索"
-      to="/search"
-      data-testid="guest-search-icon"
-    />
+      <div class="guest-search">
+        <Icon icon="mdi-magnify" :size="16" class="guest-search-icon" />
+        <input
+          v-model="searchQuery"
+          type="search"
+          placeholder="搜索文件"
+          aria-label="搜索文件"
+          data-testid="guest-search"
+          @keydown.enter="submitSearch"
+        />
+        <button
+          type="button"
+          class="search-btn"
+          aria-label="搜索"
+          title="搜索"
+          data-testid="guest-search-button"
+          @click="submitSearch"
+        >
+          <Icon icon="mdi-magnify" :size="15" />
+        </button>
+      </div>
 
-    <v-btn
-      icon
-      variant="text"
-      :aria-label="isDark ? '切换到浅色模式' : '切换到深色模式'"
-      :title="isDark ? '切换到浅色模式' : '切换到深色模式'"
-      data-testid="theme-toggle"
-      @click="handleToggleTheme"
-    >
-      <v-icon :icon="isDark ? 'mdi-weather-sunny' : 'mdi-weather-night'" />
-    </v-btn>
+      <button
+        type="button"
+        class="icon-btn"
+        :aria-label="themeLabel"
+        :title="themeLabel"
+        data-testid="theme-toggle"
+        @click="cycle()"
+      >
+        <Icon :icon="themeIcon" :size="18" />
+      </button>
 
-    <v-btn
-      v-if="auth.isAdmin"
-      to="/"
-      variant="text"
-      prepend-icon="mdi-view-dashboard"
-    >
-      进入后台
-    </v-btn>
-    <v-btn
-      v-else
-      to="/login"
-      variant="text"
-      prepend-icon="mdi-login"
-    >
-      管理员登录
-    </v-btn>
-  </v-app-bar>
+      <router-link v-if="auth.isAdmin" to="/" class="ghost-btn">
+        进入后台
+      </router-link>
+      <router-link v-else to="/login" class="ghost-btn">
+        管理员登录
+      </router-link>
+    </header>
 
-  <v-main>
-    <slot />
-  </v-main>
+    <main class="guest-main">
+      <slot />
+    </main>
 
-  <v-footer v-if="footer" app class="text-caption text-medium-emphasis">
-    <span style="white-space: pre-wrap">{{ footer }}</span>
-  </v-footer>
+    <footer v-if="footer" class="guest-footer">
+      <span class="footer-text">{{ footer }}</span>
+    </footer>
+  </div>
 </template>
+
+<style scoped>
+.guest-shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  background: var(--bg-page);
+}
+
+.guest-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--topbar-h);
+  padding: 0 20px;
+  background: color-mix(in srgb, var(--bg-card) 92%, transparent);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--border);
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-1);
+  text-decoration: none;
+  min-width: 0;
+}
+
+.brand-img {
+  height: 22px;
+  width: auto;
+}
+
+.brand-mark {
+  color: var(--primary);
+}
+
+.brand-text {
+  font-size: 16px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.guest-search {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--bg-subtle);
+}
+
+.guest-search:focus-within {
+  border-color: var(--primary);
+  background: var(--bg-card);
+}
+
+.guest-search-icon {
+  color: var(--text-3);
+}
+
+.guest-search input {
+  width: 160px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text-1);
+  font-family: inherit;
+  font-size: 13px;
+}
+
+.search-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+}
+
+.search-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-1);
+}
+
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.icon-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-1);
+}
+
+.ghost-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--bg-card);
+  color: var(--text-1);
+  font-size: 13px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.ghost-btn:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.guest-main {
+  flex: 1;
+  min-width: 0;
+  padding: 20px;
+}
+
+.guest-footer {
+  padding: 16px 20px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.footer-text {
+  white-space: pre-wrap;
+}
+
+@media (max-width: 599px) {
+  .guest-search {
+    display: none;
+  }
+}
+</style>

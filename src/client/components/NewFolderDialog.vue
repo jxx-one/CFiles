@@ -101,69 +101,78 @@ async function submit(): Promise<void> {
 </script>
 
 <template>
-  <v-dialog
+  <el-dialog
     :model-value="props.modelValue"
-    max-width="480"
-    :persistent="loading"
+    :title="title"
+    width="480px"
+    :close-on-click-modal="!loading"
+    :close-on-press-escape="!loading"
+    :show-close="!loading"
+    align-center
+    data-testid="new-entry-dialog"
     @update:model-value="update"
   >
-    <v-card data-testid="new-entry-dialog">
-      <v-card-title class="text-body-1 font-weight-bold">
-        {{ title }}
-      </v-card-title>
+    <div class="form-field">
+      <label class="form-label" for="new-entry-name">名称</label>
+      <el-input
+        id="new-entry-name"
+        v-model="name"
+        data-testid="entry-name"
+        placeholder="输入名称"
+        :disabled="loading"
+        @keydown.enter.prevent="submit"
+      />
+    </div>
 
-      <v-card-text>
-        <v-text-field
-          v-model="name"
-          data-testid="entry-name"
-          label="名称"
-          variant="outlined"
-          density="comfortable"
-          autofocus
-          :disabled="loading"
-          hide-details
-          @keydown.enter.prevent="submit"
-        />
+    <div v-if="isText" class="form-field">
+      <label class="form-label" for="new-entry-content">内容</label>
+      <el-input
+        id="new-entry-content"
+        v-model="content"
+        data-testid="text-content"
+        type="textarea"
+        :rows="10"
+        :disabled="loading"
+        placeholder="初始内容（可留空）"
+      />
+    </div>
 
-        <v-textarea
-          v-if="isText"
-          v-model="content"
-          data-testid="text-content"
-          label="内容"
-          variant="outlined"
-          density="comfortable"
-          rows="10"
-          hide-details
-          :disabled="loading"
-        />
+    <div v-if="error" class="error-bar" data-testid="dialog-error">
+      {{ error }}
+    </div>
 
-        <v-alert
-          v-if="error"
-          type="error"
-          variant="tonal"
-          density="compact"
-          class="mt-3"
-          data-testid="dialog-error"
-        >
-          {{ error }}
-        </v-alert>
-      </v-card-text>
-
-      <v-card-actions>
-        <v-spacer />
-        <v-btn variant="text" :disabled="loading" @click="update(false)">
-          取消
-        </v-btn>
-        <v-btn
-          color="primary"
-          variant="flat"
-          :loading="loading"
-          data-testid="new-submit"
-          @click="submit"
-        >
-          创建
-        </v-btn>
-      </v-card-actions>
-    </v-card>
-  </v-dialog>
+    <template #footer>
+      <el-button :disabled="loading" @click="update(false)">取消</el-button>
+      <el-button
+        type="primary"
+        :loading="loading"
+        data-testid="new-submit"
+        @click="submit"
+      >
+        创建
+      </el-button>
+    </template>
+  </el-dialog>
 </template>
+
+<style scoped>
+.form-field + .form-field {
+  margin-top: 16px;
+}
+
+.form-label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.error-bar {
+  margin-top: 12px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--danger-weak);
+  color: var(--danger);
+  font-size: 13px;
+}
+</style>

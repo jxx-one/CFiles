@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "CFiles - a lightweight Cloudflare Workers netdisk with Vue 3 and Vuetify",
+  "description": "CFiles - a lightweight Cloudflare Workers netdisk with Vue 3 and Element Plus",
   "scripts": {
     "dev": "vite",
     "dev:worker": "wrangler dev --port 8787",
@@ -12,16 +12,19 @@
     "pretest:worker": "vite build",
     "test:worker": "vitest run --config vitest.worker.config.ts",
     "test:client": "vitest run --config vitest.client.config.ts",
-    "test:scripts": "vitest run --passWithNoTests tests/unit",
+    "test:scripts": "vitest run --config vitest.scripts.config.ts",
     "test": "npm run test:worker && npm run test:client && npm run test:scripts",
     "db:generate": "drizzle-kit generate",
     "db:migrate:local": "wrangler d1 migrations apply CFILES_DB --local"
   },
   "dependencies": {
+    "@element-plus/icons-vue": "^2.3.2",
     "@mdi/font": "^7.4.47",
     "aws4fetch": "^1.0.20",
     "dompurify": "^3.5.1",
     "drizzle-orm": "^0.45.4",
+    "echarts": "^6.1.0",
+    "element-plus": "^2.14.9",
     "fflate": "^0.8.3",
     "hono": "^4.13.23",
     "jsmediatags": "^3.9.7",
@@ -31,8 +34,7 @@
     "prismjs": "^1.30.0",
     "subsrt": "^1.1.1",
     "vue": "^3.5.46",
-    "vue-router": "^5.6.1",
-    "vuetify": "^3.13.8"
+    "vue-router": "^5.6.1"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.10.2",

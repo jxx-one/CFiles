@@ -9,6 +9,7 @@ import { encodeEntryPath, entryPath } from '../lib/path'
 import { externalViewerFor, previewKind } from '../lib/preview'
 import EmptyState from '../components/EmptyState.vue'
 import FileIcon from '../components/FileIcon.vue'
+import Icon from '../components/ui/Icon.vue'
 import LoadingSkeleton from '../components/LoadingSkeleton.vue'
 import PreviewDialog from '../components/PreviewDialog.vue'
 
@@ -210,51 +211,41 @@ function handlePreviewNavigate(entry: FileEntry): void {
 </script>
 
 <template>
-  <v-container class="py-6">
-    <div class="mb-4">
-      <h1 class="text-h5 font-weight-bold">搜索</h1>
-      <p class="text-body-2 text-medium-emphasis mt-1">
-        按名称查找文件或文件夹，结果会显示所在路径。
-      </p>
+  <div class="search-page">
+    <header class="page-head">
+      <div>
+        <h1>搜索</h1>
+        <p>按名称查找文件或文件夹，结果会显示所在路径。</p>
+      </div>
+    </header>
+
+    <form class="search-form" @submit.prevent="submitSearch">
+      <el-input
+        v-model="keyword"
+        data-testid="search-input"
+        placeholder="搜索文件或文件夹"
+        clearable
+        size="large"
+        class="search-input"
+        @keydown.enter.prevent="submitSearch"
+        @clear="submitSearch"
+      >
+        <template #prefix>
+          <Icon icon="mdi-magnify" :size="17" />
+        </template>
+      </el-input>
+      <el-button type="primary" size="large" native-type="submit">搜索</el-button>
+    </form>
+
+    <div v-if="loading" class="loading-line" role="status" aria-label="搜索中">
+      <span class="loading-bar" />
     </div>
 
-    <v-form class="d-flex flex-wrap ga-2 mb-4" @submit.prevent="submitSearch">
-      <v-text-field
-        v-model="keyword"
-        label="搜索文件或文件夹"
-        prepend-inner-icon="mdi-magnify"
-        density="compact"
-        variant="outlined"
-        hide-details
-        clearable
-        class="flex-grow-1"
-        data-testid="search-input"
-        @click:clear="submitSearch"
-      />
-      <v-btn type="submit" color="primary" height="40">搜索</v-btn>
-    </v-form>
-
-    <v-progress-linear
-      v-if="loading"
-      indeterminate
-      color="primary"
-      class="mb-3"
-    />
-
-    <v-alert
-      v-if="error"
-      type="error"
-      variant="tonal"
-      class="mb-3"
-      data-testid="search-error"
-    >
-      <div class="d-flex flex-wrap align-center ga-3">
-        <span class="flex-grow-1">{{ error }}</span>
-        <v-btn variant="flat" color="error" size="small" @click="load">
-          重试
-        </v-btn>
-      </div>
-    </v-alert>
+    <div v-if="error" class="error-bar" data-testid="search-error">
+      <Icon icon="mdi-alert-circle-outline" :size="18" />
+      <span class="error-text">{{ error }}</span>
+      <el-button size="small" @click="load">重试</el-button>
+    </div>
 
     <EmptyState
       v-else-if="q.trim() === ''"
@@ -273,11 +264,9 @@ function handlePreviewNavigate(entry: FileEntry): void {
     />
 
     <template v-else>
-      <div class="text-caption text-medium-emphasis mb-2">
-        找到 {{ total }} 项
-      </div>
+      <div class="result-count num">找到 {{ total }} 项</div>
 
-      <v-card variant="tonal">
+      <div class="result-card">
         <div
           v-for="item in items"
           :key="item.path"
@@ -293,56 +282,53 @@ function handlePreviewNavigate(entry: FileEntry): void {
             @keydown.enter.prevent="openItem(item)"
             @keydown.space.prevent="openItem(item)"
           >
-            <FileIcon :entry="item" size="22" />
+            <FileIcon :entry="item" :size="22" />
             <div class="search-name-text">
-              <div class="text-body-2 text-truncate">{{ item.name }}</div>
-              <div
-                class="text-caption text-medium-emphasis text-truncate"
-                data-testid="search-path"
-              >
+              <div class="search-title">{{ item.name }}</div>
+              <div class="search-path" data-testid="search-path">
                 {{ item.displayPath }}
               </div>
             </div>
           </div>
 
-          <div class="text-caption text-medium-emphasis search-size">
+          <div class="search-size num">
             {{ item.kind === 'folder' ? '—' : formatBytes(item.size) }}
           </div>
 
-          <div class="text-caption text-medium-emphasis search-date">
-            {{ formatDate(item.updatedAt) }}
-          </div>
+          <div class="search-date num">{{ formatDate(item.updatedAt) }}</div>
 
-          <div class="d-flex justify-end ga-1">
-            <v-btn
+          <div class="search-actions">
+            <el-button
               v-if="isPreviewable(item)"
               size="small"
-              variant="text"
+              text
               data-testid="search-preview"
               @click.stop="openPreview(item)"
             >
               预览
-            </v-btn>
-            <v-btn
+            </el-button>
+            <el-button
               v-if="item.kind === 'file'"
               size="small"
-              variant="text"
+              text
               data-testid="search-download"
               @click.stop="download(item)"
             >
               下载
-            </v-btn>
+            </el-button>
           </div>
         </div>
-      </v-card>
+      </div>
 
-      <div v-if="total > pageSize" class="d-flex justify-center mt-4">
-        <v-pagination
-          :model-value="page"
-          :length="pageCount"
-          :total-visible="7"
+      <div v-if="total > pageSize" class="pager">
+        <el-pagination
+          background
+          layout="prev, pager, next"
+          :current-page="page"
+          :page-size="pageSize"
+          :total="total"
           aria-label="搜索结果分页"
-          @update:model-value="goToPage"
+          @current-change="goToPage"
         />
       </div>
     </template>
@@ -357,23 +343,81 @@ function handlePreviewNavigate(entry: FileEntry): void {
       @navigate="handlePreviewNavigate"
     />
 
-    <v-snackbar v-model="snackbar.show" color="error" :timeout="3000">
-      {{ snackbar.text }}
-      <template #actions>
-        <v-btn variant="text" @click="snackbar.show = false">关闭</v-btn>
-      </template>
-    </v-snackbar>
-  </v-container>
+    <el-alert
+      v-if="snackbar.show"
+      class="page-toast"
+      type="error"
+      :title="snackbar.text"
+      show-icon
+      @close="snackbar.show = false"
+    />
+  </div>
 </template>
 
 <style scoped>
+.search-page {
+  max-width: 1120px;
+  margin: 0 auto;
+}
+
+.search-form {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.search-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.loading-line {
+  height: 2px;
+  margin-bottom: 12px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--bg-hover);
+}
+
+.loading-bar {
+  display: block;
+  width: 30%;
+  height: 100%;
+  background: var(--primary);
+  animation: slide 1.1s ease-in-out infinite;
+}
+
+@keyframes slide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(400%);
+  }
+}
+
+.result-count {
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.result-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-1);
+  overflow: hidden;
+}
+
 .search-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 100px 150px auto;
   align-items: center;
   gap: 12px;
-  padding: 8px 16px;
-  border-bottom: 1px solid rgba(var(--v-border-color), 0.45);
+  min-height: 56px;
+  padding: 6px 16px;
+  border-bottom: 1px solid var(--border);
 }
 
 .search-row:last-child {
@@ -381,7 +425,7 @@ function handlePreviewNavigate(entry: FileEntry): void {
 }
 
 .search-row:hover {
-  background-color: rgba(var(--v-theme-on-surface), 0.04);
+  background: var(--bg-hover);
 }
 
 .search-name {
@@ -389,19 +433,79 @@ function handlePreviewNavigate(entry: FileEntry): void {
   align-items: center;
   gap: 12px;
   min-width: 0;
-  cursor: pointer;
-  border-radius: 8px;
   padding: 4px;
+  border-radius: 6px;
+  cursor: pointer;
 }
 
 .search-name:focus-visible {
-  outline: 2px solid rgb(var(--v-theme-primary));
+  outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
 
 .search-name-text {
   min-width: 0;
   flex: 1;
+}
+
+.search-title {
+  font-size: 14px;
+  color: var(--text-1);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.search-path {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-3);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.search-size,
+.search-date {
+  font-size: 13px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.search-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.pager {
+  display: flex;
+  justify-content: center;
+  margin-top: 16px;
+}
+
+.error-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border-radius: var(--radius-md);
+  background: var(--danger-weak);
+  color: var(--danger);
+  font-size: 13px;
+}
+
+.error-text {
+  flex: 1;
+}
+
+.page-toast {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 2100;
+  width: min(360px, calc(100vw - 48px));
+  box-shadow: var(--shadow-2);
 }
 
 @media (max-width: 959px) {

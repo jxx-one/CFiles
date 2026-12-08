@@ -3,6 +3,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import type { FileEntry, ListResponse } from '../../shared/types'
 import { api, ApiError } from '../api/client'
 import FileIcon from './FileIcon.vue'
+import Icon from './ui/Icon.vue'
 
 const props = defineProps<{
   modelValue: boolean
@@ -95,10 +96,7 @@ function describeError(caught: unknown): string {
 }
 
 async function loadDirectory(path: string): Promise<void> {
-  if (
-    childrenByPath.value[path] !== undefined ||
-    loadingPaths.has(path)
-  ) {
+  if (childrenByPath.value[path] !== undefined || loadingPaths.has(path)) {
     return
   }
 
@@ -185,104 +183,96 @@ async function submit(): Promise<void> {
 </script>
 
 <template>
-  <v-dialog
+  <el-dialog
     :model-value="props.modelValue"
-    max-width="520"
-    :persistent="submitting"
+    :title="`移动${toggleLabel} · ${props.entry.name}`"
+    width="520px"
+    :close-on-click-modal="!submitting"
+    align-center
+    data-testid="move-dialog"
     @update:model-value="update"
   >
-    <v-card data-testid="move-dialog">
-      <v-card-title class="text-body-1 font-weight-bold">
-        移动{{ toggleLabel }} · {{ props.entry.name }}
-      </v-card-title>
+    <p class="move-hint">选择目标文件夹。当前项及其子目录不可选。</p>
 
-      <v-card-text>
-        <div class="text-caption text-medium-emphasis mb-2">
-          选择目标文件夹。当前项及其子目录不可选。
-        </div>
-
-        <div class="move-tree" data-testid="move-tree">
-          <div
-            v-for="row in rows"
-            :key="row.entry.path"
-            class="move-row"
-            data-testid="move-node"
-            :data-path="row.entry.path"
-          >
-            <v-btn
-              v-if="row.entry.kind === 'folder'"
-              :icon="
-                isExpanded(row.entry.path)
-                  ? 'mdi-chevron-down'
-                  : 'mdi-chevron-right'
-              "
-              variant="text"
-              density="compact"
-              size="small"
-              :data-testid="'move-expand'"
-              :data-path="row.entry.path"
-              :aria-label="`展开 ${row.entry.name}`"
-              @click="toggle(row.entry)"
-            />
-            <span v-else class="move-expand-spacer" />
-
-            <button
-              type="button"
-              class="move-select"
-              :data-testid="'move-select'"
-              :data-path="row.entry.path"
-              :disabled="isDisabled(row.entry)"
-              :class="{ 'move-select--selected': selectedPath === row.entry.path }"
-              :style="{ paddingLeft: `${8 + row.depth * 16}px` }"
-              @click="select(row.entry)"
-            >
-              <FileIcon :entry="row.entry" size="18" class="mr-2" />
-              <span class="text-truncate">{{ row.entry.name }}</span>
-              <span
-                v-if="row.entry.path === props.entry.path"
-                class="text-caption text-medium-emphasis ml-2"
-              >
-                （当前项）
-              </span>
-            </button>
-          </div>
-        </div>
-
-        <v-progress-linear
-          v-if="loadingPaths.size > 0"
-          indeterminate
-          color="primary"
-          class="mt-2"
-        />
-      </v-card-text>
-
-      <v-card-actions>
-        <v-spacer />
-        <v-btn variant="text" :disabled="submitting" @click="update(false)">
-          取消
-        </v-btn>
-        <v-btn
-          color="primary"
-          variant="flat"
-          :loading="submitting"
-          :disabled="selectedPath === null"
-          data-testid="move-submit"
-          @click="submit"
+    <div class="move-tree" data-testid="move-tree">
+      <div
+        v-for="row in rows"
+        :key="row.entry.path"
+        class="move-row"
+        data-testid="move-node"
+        :data-path="row.entry.path"
+      >
+        <button
+          v-if="row.entry.kind === 'folder'"
+          type="button"
+          class="tree-toggle"
+          :data-testid="'move-expand'"
+          :data-path="row.entry.path"
+          :aria-label="`展开 ${row.entry.name}`"
+          @click="toggle(row.entry)"
         >
-          移动
-        </v-btn>
-      </v-card-actions>
-    </v-card>
-  </v-dialog>
+          <Icon
+            :icon="isExpanded(row.entry.path) ? 'mdi-chevron-down' : 'mdi-chevron-right'"
+            :size="16"
+          />
+        </button>
+        <span v-else class="tree-toggle-spacer" />
+
+        <button
+          type="button"
+          class="move-select"
+          :data-testid="'move-select'"
+          :data-path="row.entry.path"
+          :disabled="isDisabled(row.entry)"
+          :class="{ 'move-select--selected': selectedPath === row.entry.path }"
+          :style="{ paddingLeft: `${8 + row.depth * 16}px` }"
+          @click="select(row.entry)"
+        >
+          <FileIcon :entry="row.entry" :size="18" />
+          <span class="move-name">{{ row.entry.name }}</span>
+          <span
+            v-if="row.entry.path === props.entry.path"
+            class="move-current"
+          >
+            当前项
+          </span>
+        </button>
+      </div>
+    </div>
+
+    <div v-if="loadingPaths.size > 0" class="move-loading">
+      <span class="loading-bar" />
+    </div>
+
+    <template #footer>
+      <el-button :disabled="submitting" @click="update(false)">取消</el-button>
+      <el-button
+        type="primary"
+        :loading="submitting"
+        :disabled="selectedPath === null"
+        data-testid="move-submit"
+        @click="submit"
+      >
+        移动
+      </el-button>
+    </template>
+  </el-dialog>
 </template>
 
 <style scoped>
+.move-hint {
+  margin-bottom: 10px;
+  font-size: 13px;
+  color: var(--text-3);
+}
+
 .move-tree {
   max-height: 46vh;
   overflow: auto;
-  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
-  border-radius: 8px;
   padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
 }
 
 .move-row {
@@ -291,38 +281,96 @@ async function submit(): Promise<void> {
   gap: 2px;
 }
 
-.move-expand-spacer {
-  display: inline-block;
-  width: 32px;
+.tree-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+}
+
+.tree-toggle:hover {
+  background: var(--bg-hover);
+  color: var(--text-1);
+}
+
+.tree-toggle-spacer {
+  width: 26px;
+  flex: none;
 }
 
 .move-select {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 8px;
   flex: 1;
   min-width: 0;
-  border: none;
+  padding: 7px 10px;
+  border: 0;
   border-radius: 6px;
   background: transparent;
-  color: inherit;
+  color: var(--text-1);
   font: inherit;
+  font-size: 13px;
   text-align: left;
-  padding: 8px 10px;
   cursor: pointer;
 }
 
 .move-select:hover:not(:disabled) {
-  background: rgba(var(--v-theme-on-surface), 0.06);
+  background: var(--bg-hover);
 }
 
 .move-select--selected {
-  background: rgba(var(--v-theme-primary), 0.14);
-  color: rgb(var(--v-theme-primary));
+  background: var(--primary-weak);
+  color: var(--primary);
 }
 
 .move-select:disabled {
   cursor: not-allowed;
   opacity: 0.45;
+}
+
+.move-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.move-current {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.move-loading {
+  height: 2px;
+  margin-top: 8px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--bg-hover);
+}
+
+.loading-bar {
+  display: block;
+  width: 30%;
+  height: 100%;
+  background: var(--primary);
+  animation: slide 1.1s ease-in-out infinite;
+}
+
+@keyframes slide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(400%);
+  }
 }
 </style>

@@ -1,9 +1,41 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="light">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
     <title>CFiles</title>
+    <script>
+      /*
+       * 防闪白：主题必须在首次绘制前决定，不能等框架挂载。
+       * 优先级：URL ?theme=（仅调试，不落库） > localStorage > light。
+       */
+      (function () {
+        try {
+          var q = new URLSearchParams(location.search).get('theme');
+          var stored = localStorage.getItem('ui-theme');
+          var mode =
+            q === 'light' || q === 'dark' || q === 'auto'
+              ? q
+              : stored === 'light' || stored === 'dark' || stored === 'auto'
+                ? stored
+                : 'light';
+          var dark =
+            mode === 'dark' ||
+            (mode === 'auto' &&
+              matchMedia('(prefers-color-scheme: dark)').matches);
+          var root = document.documentElement;
+          root.dataset.theme = dark ? 'dark' : 'light';
+          root.dataset.themeMode = mode;
+          root.classList.add('no-transition');
+          window.setTimeout(function () {
+            root.classList.remove('no-transition');
+          }, 120);
+        } catch (e) {
+          document.documentElement.dataset.theme = 'light';
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="app"></div>

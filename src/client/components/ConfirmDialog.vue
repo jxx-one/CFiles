@@ -23,37 +23,50 @@ const emit = defineEmits<{
 function update(value: boolean): void {
   emit('update:modelValue', value)
 }
+
+/** Element Plus 的按钮类型只认语义名，这里把旧的颜色名映射过去。 */
+function buttonType(): 'danger' | 'primary' | 'warning' {
+  if (props.confirmColor === 'error' || props.confirmColor === 'danger') {
+    return 'danger'
+  }
+  if (props.confirmColor === 'warning') {
+    return 'warning'
+  }
+  return 'primary'
+}
 </script>
 
 <template>
-  <v-dialog
+  <el-dialog
     :model-value="props.modelValue"
-    max-width="440"
-    :persistent="props.loading"
+    :title="props.title"
+    width="440px"
+    :close-on-click-modal="!props.loading"
+    :close-on-press-escape="!props.loading"
+    :show-close="!props.loading"
+    align-center
+    data-testid="confirm-dialog"
     @update:model-value="update"
   >
-    <v-card data-testid="confirm-dialog">
-      <v-card-title class="text-body-1 font-weight-bold">
-        {{ props.title }}
-      </v-card-title>
-      <v-card-text class="text-body-2">
-        {{ props.message }}
-      </v-card-text>
-      <v-card-actions>
-        <v-spacer />
-        <v-btn variant="text" :disabled="props.loading" @click="update(false)">
-          取消
-        </v-btn>
-        <v-btn
-          :color="props.confirmColor"
-          variant="flat"
-          :loading="props.loading"
-          data-testid="confirm-submit"
-          @click="emit('confirm')"
-        >
-          {{ props.confirmText }}
-        </v-btn>
-      </v-card-actions>
-    </v-card>
-  </v-dialog>
+    <p class="confirm-message">{{ props.message }}</p>
+    <template #footer>
+      <el-button :disabled="props.loading" @click="update(false)">取消</el-button>
+      <el-button
+        :type="buttonType()"
+        :loading="props.loading"
+        data-testid="confirm-submit"
+        @click="emit('confirm')"
+      >
+        {{ props.confirmText }}
+      </el-button>
+    </template>
+  </el-dialog>
 </template>
+
+<style scoped>
+.confirm-message {
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--text-2);
+}
+</style>

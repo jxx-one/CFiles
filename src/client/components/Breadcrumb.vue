@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import type { BreadcrumbItem } from '../../shared/types'
 import { encodeEntryPath } from '../lib/path'
+import Icon from './ui/Icon.vue'
 
 const props = defineProps<{
   items: BreadcrumbItem[]
@@ -36,39 +37,60 @@ const crumbs = computed<CrumbItem[]>(() => {
 
   return result
 })
-
-/** 插槽 item 是 Vuetify 内部类型，自定义图标字段经这里取，规避类型不兼容。 */
-function iconOf(item: unknown): string | undefined {
-  return (item as CrumbItem).icon
-}
 </script>
 
 <template>
-  <v-breadcrumbs
-    :items="crumbs"
-    density="compact"
-    class="px-0"
-    aria-label="当前路径"
-  >
-    <template #divider>
-      <v-icon icon="mdi-chevron-right" size="16" />
-    </template>
-    <template #item="{ item }">
-      <router-link
-        v-if="item.to"
-        :to="item.to"
-        class="text-decoration-none d-inline-flex align-center ga-1"
-      >
-        <v-icon v-if="iconOf(item)" :icon="iconOf(item)" size="18" />
-        <span v-else>{{ item.title }}</span>
+  <nav class="crumbs" aria-label="当前路径">
+    <template v-for="(crumb, index) in crumbs" :key="index">
+      <Icon v-if="index > 0" icon="mdi-chevron-right" :size="14" class="crumb-sep" />
+      <router-link v-if="crumb.to" :to="crumb.to" class="crumb">
+        <Icon v-if="crumb.icon" :icon="crumb.icon" :size="15" />
+        <span>{{ crumb.title }}</span>
       </router-link>
-      <span
-        v-else
-        class="text-medium-emphasis d-inline-flex align-center ga-1"
-      >
-        <v-icon v-if="iconOf(item)" :icon="iconOf(item)" size="18" />
-        <span v-else>{{ item.title }}</span>
+      <span v-else class="crumb is-last">
+        <Icon v-if="crumb.icon" :icon="crumb.icon" :size="15" />
+        <span>{{ crumb.title }}</span>
       </span>
     </template>
-  </v-breadcrumbs>
+  </nav>
 </template>
+
+<style scoped>
+.crumbs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.crumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 220px;
+  padding: 2px 4px;
+  border-radius: 4px;
+  color: var(--text-2);
+  text-decoration: none;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+a.crumb:hover {
+  background: var(--bg-hover);
+  color: var(--primary);
+}
+
+.crumb.is-last {
+  color: var(--text-1);
+  font-weight: 500;
+}
+
+.crumb-sep {
+  color: var(--text-3);
+  flex: none;
+}
+</style>

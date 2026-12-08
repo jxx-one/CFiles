@@ -28,6 +28,18 @@ export default defineConfig({
   },
   server: {
     port: 5173,
+    watch: {
+      // 编辑器/测试工具会在仓库里写临时文件（如 tests/ 下的用例副本、
+      // 根目录的 .xxx.tmpdir/ 目录）。Windows 上监听这些文件会报 EBUSY
+      // 并把 dev server 整个带崩，因此统一忽略。
+      ignored: [
+        '**/tests/**',
+        '**/dist/**',
+        '**/.wrangler/**',
+        '**/*.tmpdir/**',
+        '**/*.tmp',
+      ],
+    },
     proxy: {
       '/api': {
         target: 'http://127.0.0.1:8787',

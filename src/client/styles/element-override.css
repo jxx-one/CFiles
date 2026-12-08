@@ -1,0 +1,204 @@
+/**
+ * Element Plus 变量映射：把 EP 的 CSS 变量指向本项目 token。
+ *
+ * 两套主题都要写死，因为 EP 的 dark 变量文件只认 html.dark 类，
+ * 而我们的主题开关写在 html[data-theme]。这里同时给出 .dark 与
+ * [data-theme='dark']，保证弹层、portal 挂到 body 时也跟随。
+ */
+
+:root {
+  --el-color-primary: var(--primary);
+  --el-color-primary-light-3: color-mix(in srgb, var(--primary) 70%, var(--bg-card));
+  --el-color-primary-light-5: color-mix(in srgb, var(--primary) 50%, var(--bg-card));
+  --el-color-primary-light-7: color-mix(in srgb, var(--primary) 30%, var(--bg-card));
+  --el-color-primary-light-8: color-mix(in srgb, var(--primary) 20%, var(--bg-card));
+  --el-color-primary-light-9: var(--primary-weak);
+  --el-color-primary-dark-2: color-mix(in srgb, var(--primary) 80%, #000);
+
+  --el-color-success: var(--success);
+  --el-color-warning: var(--warning);
+  --el-color-danger: var(--danger);
+  --el-color-error: var(--danger);
+  --el-color-info: var(--info);
+
+  --el-bg-color: var(--bg-card);
+  --el-bg-color-page: var(--bg-page);
+  --el-bg-color-overlay: var(--bg-card);
+
+  --el-text-color-primary: var(--text-1);
+  --el-text-color-regular: var(--text-2);
+  --el-text-color-secondary: var(--text-3);
+  --el-text-color-placeholder: var(--text-3);
+  --el-text-color-disabled: var(--text-3);
+
+  --el-border-color: var(--border-strong);
+  --el-border-color-light: var(--border);
+  --el-border-color-lighter: var(--border);
+  --el-border-color-extra-light: var(--border);
+  --el-border-color-dark: var(--border-strong);
+  --el-border-color-darker: var(--border-strong);
+
+  --el-fill-color: var(--bg-subtle);
+  --el-fill-color-light: var(--bg-hover);
+  --el-fill-color-lighter: var(--bg-subtle);
+  --el-fill-color-extra-light: var(--bg-subtle);
+  --el-fill-color-blank: var(--bg-card);
+
+  --el-mask-color: rgba(16, 24, 40, 0.45);
+
+  --el-border-radius-base: var(--radius-sm);
+  --el-border-radius-small: 4px;
+  --el-box-shadow-light: var(--shadow-1);
+  --el-box-shadow: var(--shadow-2);
+  --el-box-shadow-dark: var(--shadow-3);
+
+  --el-font-family: var(--font-sans);
+  --el-font-size-base: 14px;
+  --el-font-size-small: 13px;
+  --el-font-size-extra-small: 12px;
+
+  --el-component-size: 32px;
+  --el-component-size-small: 28px;
+  --el-component-size-large: 36px;
+
+  --el-table-header-bg-color: var(--bg-subtle);
+  --el-table-row-hover-bg-color: var(--bg-hover);
+  --el-table-border-color: var(--border);
+  --el-table-current-row-bg-color: var(--bg-active);
+
+  --el-dialog-bg-color: var(--bg-card);
+  --el-dialog-border-radius: var(--radius-lg);
+
+  --el-menu-bg-color: transparent;
+  --el-menu-text-color: var(--text-2);
+  --el-menu-active-color: var(--primary);
+  --el-menu-hover-bg-color: var(--bg-hover);
+}
+
+/* 弹层挂到 body 时，看的是 html 上的属性。 */
+[data-theme='dark'],
+html.dark {
+  --el-color-primary-light-3: color-mix(in srgb, var(--primary) 70%, var(--bg-card));
+  --el-color-primary-light-5: color-mix(in srgb, var(--primary) 50%, var(--bg-card));
+  --el-color-primary-light-7: color-mix(in srgb, var(--primary) 30%, var(--bg-card));
+  --el-color-primary-light-8: color-mix(in srgb, var(--primary) 20%, var(--bg-card));
+  --el-color-primary-light-9: var(--primary-weak);
+  --el-color-primary-dark-2: color-mix(in srgb, var(--primary) 80%, #000);
+
+  --el-bg-color: var(--bg-card);
+  --el-bg-color-page: var(--bg-page);
+  --el-bg-color-overlay: var(--bg-card);
+
+  --el-text-color-primary: var(--text-1);
+  --el-text-color-regular: var(--text-2);
+  --el-text-color-secondary: var(--text-3);
+  --el-text-color-placeholder: var(--text-3);
+
+  --el-border-color: var(--border-strong);
+  --el-border-color-light: var(--border);
+  --el-border-color-lighter: var(--border);
+  --el-border-color-extra-light: var(--border);
+
+  --el-fill-color: var(--bg-subtle);
+  --el-fill-color-light: var(--bg-hover);
+  --el-fill-color-lighter: var(--bg-subtle);
+  --el-fill-color-extra-light: var(--bg-subtle);
+  --el-fill-color-blank: var(--bg-card);
+
+  --el-mask-color: rgba(0, 0, 0, 0.6);
+  --el-table-header-bg-color: var(--bg-subtle);
+  --el-table-row-hover-bg-color: var(--bg-hover);
+  --el-table-border-color: var(--border);
+  --el-table-bg-color: var(--bg-card);
+  --el-table-tr-bg-color: var(--bg-card);
+  --el-table-expanded-cell-bg-color: var(--bg-card);
+}
+
+/* 输入框 placeholder 在深色下容易被浏览器默认色盖掉。 */
+input::placeholder,
+textarea::placeholder {
+  color: var(--text-3);
+}
+
+/* ---------------- 组件级外观微调：只改圆角与密度，不改语义色 ---------------- */
+
+.el-button {
+  font-weight: 500;
+}
+
+.el-button--primary:not(.is-plain):not(.is-text):not(.is-link) {
+  background-image: var(--grad-primary);
+  border-color: transparent;
+}
+
+.el-button--primary:not(.is-plain):not(.is-text):not(.is-link):hover {
+  filter: brightness(1.06);
+}
+
+.el-card {
+  --el-card-border-color: var(--border);
+  --el-card-border-radius: var(--radius-lg);
+  --el-card-padding: 20px;
+}
+
+.el-table {
+  --el-table-font-size: 13px;
+}
+
+.el-table th.el-table__cell {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.el-table .cell {
+  line-height: 1.5;
+}
+
+.el-table td.el-table__cell,
+.el-table th.el-table__cell {
+  padding: 13px 0;
+}
+
+.el-pagination {
+  --el-pagination-font-size: 13px;
+}
+
+.el-dialog {
+  padding: 20px;
+}
+
+.el-dialog__header {
+  padding-bottom: 12px;
+  margin-right: 0;
+}
+
+.el-dialog__title {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.el-form-item__label {
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.el-message-box {
+  border-radius: var(--radius-lg);
+}
+
+.el-dropdown-menu__item,
+.el-select-dropdown__item {
+  font-size: 13px;
+}
+
+.el-menu-item.is-active {
+  font-weight: 600;
+}
+
+/* tabular-nums：表格与统计里的数字等宽对齐。 */
+.el-table .num,
+.el-statistic__number,
+.tabular {
+  font-variant-numeric: tabular-nums;
+}

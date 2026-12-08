@@ -1,14 +1,13 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
-import { useTheme } from 'vuetify'
 import { ApiError } from '../api/client'
 import SettingsForm from '../components/SettingsForm.vue'
+import Icon from '../components/ui/Icon.vue'
 import { cloneSettings, useSettingsStore } from '../stores/settings'
-import { applyCssVars, applyTheme } from '../theme'
+import { applyCssVars } from '../theme'
 import type { SiteSettings } from '../../shared/types'
 
 const store = useSettingsStore()
-const theme = useTheme()
 
 const draft = ref<SiteSettings>(cloneSettings(store.settings))
 const ready = ref(false)
@@ -45,14 +44,12 @@ onMounted(async () => {
 function handlePreview(next: SiteSettings): void {
   // 预览同时写入 store，让标题/Logo/页脚/背景等非主题字段也实时变化。
   store.setPreview(next)
-  applyTheme(theme, next)
   applyCssVars(next)
 }
 
 /** 丢弃预览并回到已保存的设置。 */
 function restoreSavedSettings(): void {
   store.clearPreview()
-  applyTheme(theme, store.settings)
   applyCssVars(store.settings)
 }
 
@@ -102,18 +99,20 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <v-container class="py-6">
-    <div class="mb-4">
-      <h1 class="text-h5 font-weight-bold">站点设置</h1>
-      <p class="text-body-2 text-medium-emphasis mt-1">
-        修改会实时预览，点击“保存设置”后对所有访客生效。
-      </p>
+  <div class="settings-page">
+    <header class="page-head">
+      <div>
+        <h1>站点设置</h1>
+        <p>修改会实时预览，点击“保存设置”后对所有访客生效。</p>
+      </div>
+    </header>
+
+    <div v-if="!ready" class="loading-card">
+      <el-skeleton :rows="6" animated />
     </div>
 
-    <v-progress-linear v-if="!ready" indeterminate color="primary" class="mb-4" />
-
     <SettingsForm
-      v-if="ready"
+      v-else
       :model-value="draft"
       :saving="saving"
       @save="handleSave"
@@ -121,34 +120,55 @@ onBeforeUnmount(() => {
       @preview="handlePreview"
     />
 
-    <v-dialog v-model="resetDialog" max-width="420">
-      <v-card>
-        <v-card-title>恢复默认设置</v-card-title>
-        <v-card-text>
-          确定要把所有站点设置恢复为默认值吗？当前保存的自定义设置会丢失。
-        </v-card-text>
-        <v-card-actions>
-          <v-spacer />
-          <v-btn variant="text" :disabled="resetting" @click="resetDialog = false">
-            取消
-          </v-btn>
-          <v-btn color="error" :loading="resetting" @click="confirmReset">
-            确定恢复
-          </v-btn>
-        </v-card-actions>
-      </v-card>
-    </v-dialog>
-
-    <v-snackbar
-      v-model="snackbar.show"
-      :color="snackbar.color"
-      :timeout="3000"
-      location="bottom"
-    >
-      {{ snackbar.text }}
-      <template #actions>
-        <v-btn variant="text" @click="snackbar.show = false">关闭</v-btn>
+    <el-dialog v-model="resetDialog" title="恢复默认设置" width="440px" align-center>
+      <p class="dialog-text">
+        确定要把所有站点设置恢复为默认值吗？当前保存的自定义设置会丢失。
+      </p>
+      <template #footer>
+        <el-button :disabled="resetting" @click="resetDialog = false">取消</el-button>
+        <el-button type="danger" :loading="resetting" @click="confirmReset">
+          确定恢复
+        </el-button>
       </template>
-    </v-snackbar>
-  </v-container>
+    </el-dialog>
+
+    <el-alert
+      v-if="snackbar.show"
+      class="page-toast"
+      :type="snackbar.color === 'error' ? 'error' : 'success'"
+      :title="snackbar.text"
+      show-icon
+      @close="snackbar.show = false"
+    />
+  </div>
 </template>
+
+<style scoped>
+.settings-page {
+  max-width: 1120px;
+  margin: 0 auto;
+}
+
+.loading-card {
+  padding: 20px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.dialog-text {
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--text-2);
+}
+
+/* 页面级提示固定在右下，不遮挡表单操作区。 */
+.page-toast {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 2100;
+  width: min(360px, calc(100vw - 48px));
+  box-shadow: var(--shadow-2);
+}
+</style>

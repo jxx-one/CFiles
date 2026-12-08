@@ -28,10 +28,10 @@ const src = computed(() => entryPath(props.entry))
 
 .pdf-frame {
   width: 100%;
-  height: 100%;
+  height: calc(70vh - 32px);
   min-height: 60vh;
-  border: none;
-  border-radius: 8px;
-  background: #525659;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
 }
 </style>

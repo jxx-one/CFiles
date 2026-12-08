@@ -8,11 +8,11 @@ const props = defineProps<{
 }>()
 
 const BUCKETS = [
-  { key: 'images', label: '图片', color: 'success' },
-  { key: 'videos', label: '视频', color: 'primary' },
-  { key: 'audio', label: '音频', color: 'warning' },
-  { key: 'documents', label: '文档', color: 'info' },
-  { key: 'other', label: '其他', color: 'secondary' },
+  { key: 'documents', label: '文档', color: 'var(--info)' },
+  { key: 'images', label: '图片', color: 'var(--success)' },
+  { key: 'videos', label: '视频', color: 'var(--primary)' },
+  { key: 'audio', label: '音频', color: 'var(--warning)' },
+  { key: 'other', label: '其他', color: 'var(--text-3)' },
 ] as const
 
 const rows = computed(() => {
@@ -36,27 +36,86 @@ const total = computed(() =>
 </script>
 
 <template>
-  <v-card variant="tonal" data-testid="storage-breakdown">
-    <v-card-title class="text-subtitle-1 font-weight-bold">类型占用</v-card-title>
-    <v-card-subtitle>合计 {{ formatBytes(total) }}</v-card-subtitle>
+  <section class="card" data-testid="storage-breakdown">
+    <div class="card-head">
+      <h2>类型占用</h2>
+      <span class="head-total num">{{ formatBytes(total) }}</span>
+    </div>
 
-    <v-card-text>
-      <div v-for="row in rows" :key="row.key" class="mb-4">
-        <div class="d-flex align-center mb-1">
-          <span class="text-body-2">{{ row.label }}</span>
-          <v-spacer />
-          <span class="text-caption text-medium-emphasis">
-            {{ formatBytes(row.size) }}
-          </span>
+    <div v-if="total === 0" class="empty-text">还没有可统计的文件</div>
+
+    <div v-else class="breakdown">
+      <div v-for="row in rows" :key="row.key" class="bucket">
+        <div class="bucket-head">
+          <span class="bucket-label">{{ row.label }}</span>
+          <span class="bucket-size num">{{ formatBytes(row.size) }}</span>
+          <span class="bucket-percent num">{{ row.percent.toFixed(0) }}%</span>
         </div>
-        <v-progress-linear
-          :model-value="row.percent"
-          :color="row.color"
-          height="8"
-          rounded
-          bg-color="surface-variant"
-        />
+        <div class="bar">
+          <span
+            class="bar-fill"
+            :style="{ width: `${row.percent}%`, background: row.color }"
+          />
+        </div>
       </div>
-    </v-card-text>
-  </v-card>
+    </div>
+  </section>
 </template>
+
+<style scoped>
+.head-total {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.empty-text {
+  padding: 24px 0;
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.breakdown {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.bucket-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.bucket-label {
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.bucket-size {
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.bucket-percent {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.bar {
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+  overflow: hidden;
+}
+
+.bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  transition: width 0.3s ease;
+}
+</style>

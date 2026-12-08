@@ -126,7 +126,7 @@ onBeforeUnmount(() => {
       />
     </video>
 
-    <div class="video-meta text-caption text-medium-emphasis">
+    <div class="video-meta">
       <span v-if="loadingSubtitles">字幕加载中…</span>
       <span v-else-if="tracks.length > 0">已加载 {{ tracks.length }} 条字幕</span>
       <span v-else>未发现同目录字幕</span>
@@ -147,13 +147,15 @@ onBeforeUnmount(() => {
 
 .video-player {
   max-width: 100%;
-  max-height: calc(100vh - 180px);
+  max-height: calc(100vh - 220px);
   width: 100%;
-  border-radius: 8px;
-  background: #000;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
 }
 
 .video-meta {
   padding-bottom: 4px;
+  font-size: 12px;
+  color: var(--text-3);
 }
 </style>

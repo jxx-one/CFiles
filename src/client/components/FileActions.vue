@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import type { FileEntry } from '../../shared/types'
 import { isPreviewable, previewKind } from '../lib/preview'
+import Icon from './ui/Icon.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -54,84 +55,141 @@ const publicLabel = computed(() => {
 })
 
 const publicDisabled = computed(() => props.entry.inheritedPublic)
+
+function onCommand(command: string): void {
+  switch (command) {
+    case 'preview':
+      emit('preview')
+      break
+    case 'download':
+      emit('download')
+      break
+    case 'zip':
+      emit('zip')
+      break
+    case 'copy-link':
+      emit('copy-link')
+      break
+    case 'rename':
+      emit('rename')
+      break
+    case 'move':
+      emit('move')
+      break
+    case 'toggle-public':
+      emit('toggle-public')
+      break
+    case 'share':
+      emit('share')
+      break
+    case 'delete':
+      emit('delete')
+      break
+    case 'edit-text':
+      emit('edit-text')
+      break
+  }
+}
 </script>
 
 <template>
-  <v-menu location="bottom end">
-    <template #activator="{ props: activatorProps }">
-      <v-btn
-        v-bind="activatorProps"
-        icon="mdi-dots-vertical"
-        variant="text"
-        density="compact"
-        class="file-actions-trigger"
-        :aria-label="`操作：${props.entry.name}`"
-        title="更多操作"
-      />
+  <el-dropdown
+    trigger="click"
+    placement="bottom-end"
+    @command="onCommand"
+  >
+    <button
+      type="button"
+      class="icon-btn file-actions-trigger"
+      :aria-label="`操作：${props.entry.name}`"
+      title="更多操作"
+    >
+      <Icon icon="mdi-dots-vertical" :size="18" />
+    </button>
+    <template #dropdown>
+      <el-dropdown-menu class="file-menu">
+        <el-dropdown-item v-if="canPreview" command="preview">
+          <Icon icon="mdi-eye-outline" :size="16" class="mi" />预览
+        </el-dropdown-item>
+        <el-dropdown-item v-if="props.entry.kind === 'file'" command="download">
+          <Icon icon="mdi-download" :size="16" class="mi" />下载
+        </el-dropdown-item>
+        <el-dropdown-item v-if="isFolder" command="zip">
+          <Icon icon="mdi-folder-zip-outline" :size="16" class="mi" />打包下载
+        </el-dropdown-item>
+        <el-dropdown-item command="copy-link">
+          <Icon icon="mdi-link-variant" :size="16" class="mi" />复制链接
+        </el-dropdown-item>
+
+        <template v-if="props.isAdmin">
+          <el-dropdown-item divided command="rename">
+            <Icon icon="mdi-pencil-outline" :size="16" class="mi" />重命名
+          </el-dropdown-item>
+          <el-dropdown-item command="move">
+            <Icon icon="mdi-folder-move-outline" :size="16" class="mi" />移动
+          </el-dropdown-item>
+          <el-dropdown-item v-if="isText" command="edit-text">
+            <Icon icon="mdi-text-box-edit-outline" :size="16" class="mi" />编辑文本
+          </el-dropdown-item>
+          <el-dropdown-item
+            v-if="isFolder"
+            command="toggle-public"
+            :disabled="publicDisabled"
+          >
+            <Icon
+              :icon="props.entry.isPublic ? 'mdi-lock-outline' : 'mdi-earth'"
+              :size="16"
+              class="mi"
+            />
+            {{ publicLabel }}
+          </el-dropdown-item>
+          <el-dropdown-item command="share">
+            <Icon icon="mdi-share-variant-outline" :size="16" class="mi" />分享
+          </el-dropdown-item>
+          <el-dropdown-item divided command="delete" class="is-danger">
+            <Icon icon="mdi-delete-outline" :size="16" class="mi" />删除
+          </el-dropdown-item>
+        </template>
+      </el-dropdown-menu>
     </template>
-
-    <v-list density="compact" min-width="180">
-      <v-list-item
-        v-if="canPreview"
-        prepend-icon="mdi-eye-outline"
-        title="预览"
-        @click="emit('preview')"
-      />
-      <v-list-item
-        v-if="props.entry.kind === 'file'"
-        prepend-icon="mdi-download"
-        title="下载"
-        @click="emit('download')"
-      />
-      <v-list-item
-        v-if="isFolder"
-        prepend-icon="mdi-folder-zip-outline"
-        title="打包下载"
-        @click="emit('zip')"
-      />
-      <v-list-item
-        prepend-icon="mdi-link-variant"
-        title="复制链接"
-        @click="emit('copy-link')"
-      />
-
-      <template v-if="props.isAdmin">
-        <v-divider />
-        <v-list-item
-          prepend-icon="mdi-pencil-outline"
-          title="重命名"
-          @click="emit('rename')"
-        />
-        <v-list-item
-          prepend-icon="mdi-folder-move-outline"
-          title="移动"
-          @click="emit('move')"
-        />
-        <v-list-item
-          v-if="isText"
-          prepend-icon="mdi-text-box-edit-outline"
-          title="编辑文本"
-          @click="emit('edit-text')"
-        />
-        <v-list-item
-          v-if="isFolder"
-          :prepend-icon="props.entry.isPublic ? 'mdi-lock-outline' : 'mdi-earth'"
-          :title="publicLabel"
-          :disabled="publicDisabled"
-          @click="emit('toggle-public')"
-        />
-        <v-list-item
-          prepend-icon="mdi-share-variant-outline"
-          title="分享"
-          @click="emit('share')"
-        />
-        <v-list-item
-          prepend-icon="mdi-delete-outline"
-          title="删除"
-          base-color="error"
-          @click="emit('delete')"
-        />
-      </template>
-    </v-list>
-  </v-menu>
+  </el-dropdown>
 </template>
+
+<style scoped>
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.icon-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-1);
+}
+
+.icon-btn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+.mi {
+  margin-right: 8px;
+  color: var(--text-3);
+}
+
+:deep(.is-danger) {
+  color: var(--danger);
+}
+
+:deep(.is-danger .mi) {
+  color: var(--danger);
+}
+</style>

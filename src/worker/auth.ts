@@ -203,15 +203,42 @@ function readCookie(header: string | null, name: string): string | null {
 }
 
 /**
+ * 组装会话 Cookie 的各个属性。
+ *
+ * `Secure` 只在 HTTPS 下加：生产环境跑在 Cloudflare 后面永远是 https，加上更安全；
+ * 但在局域网用 `http://192.168.x.x` 访问本地开发服务时，浏览器会认定它是非安全
+ * 上下文并**直接丢弃**带 Secure 的 Cookie，表现为登录成功后又被弹回登录页。
+ */
+function sessionCookieAttributes(secure: boolean, maxAgeSeconds: number): string {
+  const parts = ['HttpOnly']
+  if (secure) {
+    parts.push('Secure')
+  }
+  parts.push('SameSite=Lax', 'Path=/', `Max-Age=${maxAgeSeconds}`)
+  return parts.join('; ')
+}
+
+/**
  * Issues a seven-day administrator session and returns the complete
  * `Set-Cookie` value (`cfiles_session=<token>; HttpOnly; Secure; ...`).
  */
-export async function issueSession(env: Env, now: number = Date.now()): Promise<string> {
+export async function issueSession(
+  env: Env,
+  now: number = Date.now(),
+  secure = true,
+): Promise<string> {
   const token = await signPayload(env.CFILES_SESSION_SECRET, {
     exp: now + SESSION_TTL_MS,
     v: 1,
   })
-  return `${SESSION_COOKIE_NAME}=${token}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${SESSION_TTL_MS / 1000}`
+  const attributes = sessionCookieAttributes(secure, SESSION_TTL_MS / 1000)
+  return `${SESSION_COOKIE_NAME}=${token}; ${attributes}`
+}
+
+/** 生成清除会话的 `Set-Cookie`（用于退出登录）。 */
+export function clearSessionCookie(secure = true): string {
+  const attributes = sessionCookieAttributes(secure, 0)
+  return `${SESSION_COOKIE_NAME}=; ${attributes}`
 }
 
 /** Returns whether the request carries a valid, unexpired session cookie. */

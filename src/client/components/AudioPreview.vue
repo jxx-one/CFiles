@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import type { FileEntry } from '../../shared/types'
 import { entryPath } from '../lib/path'
 import { previewKind } from '../lib/preview'
+import Icon from './ui/Icon.vue'
 // jsmediatags 没有自带类型声明；浏览器构建会在运行时读取音频标签。
 // @ts-expect-error 缺少类型声明
 import jsmediatags from 'jsmediatags'
@@ -204,18 +205,18 @@ onBeforeUnmount(() => {
     <div class="audio-now-playing">
       <div class="audio-cover">
         <img v-if="coverUrl" :src="coverUrl" :alt="`${current.name} 封面`" />
-        <v-icon v-else size="64" icon="mdi-music-note" />
+        <Icon v-else icon="mdi-music-note" :size="64" />
       </div>
 
       <div class="audio-info">
-        <div class="text-h6 text-truncate">
+        <div class="audio-title">
           {{ tags.title || current.name }}
         </div>
-        <div class="text-body-2 text-medium-emphasis text-truncate">
+        <div class="audio-artist">
           {{ tags.artist || '未知艺术家' }}
           <template v-if="tags.album"> · {{ tags.album }}</template>
         </div>
-        <div v-if="tagError" class="text-caption text-medium-emphasis">
+        <div v-if="tagError" class="audio-hint">
           {{ tagError }}
         </div>
       </div>
@@ -232,42 +233,50 @@ onBeforeUnmount(() => {
     />
 
     <div class="audio-controls">
-      <v-btn
-        icon="mdi-skip-previous"
-        variant="text"
+      <el-button
+        text
+        class="ctrl-btn"
         aria-label="上一首"
         title="上一首"
         :disabled="!hasPlaylist"
         @click="previous"
-      />
-      <v-btn
-        :icon="shuffle ? 'mdi-shuffle' : 'mdi-shuffle-disabled'"
-        variant="text"
-        :color="shuffle ? 'primary' : undefined"
+      >
+        <Icon icon="mdi-skip-previous" :size="20" />
+      </el-button>
+      <el-button
+        text
+        class="ctrl-btn"
+        :class="{ 'is-active': shuffle }"
         aria-label="随机播放"
         title="随机播放"
         @click="shuffle = !shuffle"
-      />
-      <v-btn
-        :icon="loop ? 'mdi-repeat' : 'mdi-repeat-off'"
-        variant="text"
-        :color="loop ? 'primary' : undefined"
+      >
+        <Icon :icon="shuffle ? 'mdi-shuffle' : 'mdi-shuffle-disabled'" :size="20" />
+      </el-button>
+      <el-button
+        text
+        class="ctrl-btn"
+        :class="{ 'is-active': loop }"
         aria-label="循环播放"
         title="循环播放"
         @click="loop = !loop"
-      />
-      <v-btn
-        icon="mdi-skip-next"
-        variant="text"
+      >
+        <Icon :icon="loop ? 'mdi-repeat' : 'mdi-repeat-off'" :size="20" />
+      </el-button>
+      <el-button
+        text
+        class="ctrl-btn"
         aria-label="下一首"
         title="下一首"
         :disabled="!hasPlaylist"
         @click="next"
-      />
+      >
+        <Icon icon="mdi-skip-next" :size="20" />
+      </el-button>
     </div>
 
     <div v-if="hasPlaylist" class="audio-playlist" data-testid="audio-playlist">
-      <div class="text-caption text-medium-emphasis mb-1">
+      <div class="audio-playlist-label">
         同目录音频（{{ playlist.length }}）
       </div>
       <button
@@ -278,11 +287,11 @@ onBeforeUnmount(() => {
         :class="{ 'audio-playlist-item--active': index === currentIndex }"
         @click="goTo(index)"
       >
-        <v-icon
+        <Icon
           :icon="index === currentIndex ? 'mdi-volume-high' : 'mdi-music-note-outline'"
-          size="18"
+          :size="18"
         />
-        <span class="text-truncate">{{ item.name }}</span>
+        <span class="audio-playlist-name">{{ item.name }}</span>
       </button>
     </div>
   </div>
@@ -301,10 +310,11 @@ onBeforeUnmount(() => {
 .audio-now-playing {
   display: flex;
   align-items: center;
-  gap: 18px;
+  gap: 16px;
   padding: 16px;
-  border-radius: 12px;
-  background: rgba(var(--v-theme-on-surface), 0.04);
+  border-radius: var(--radius-lg);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
 }
 
 .audio-cover {
@@ -314,9 +324,10 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   overflow: hidden;
-  background: rgba(var(--v-theme-on-surface), 0.08);
+  background: var(--bg-hover);
+  color: var(--text-3);
 }
 
 .audio-cover img {
@@ -329,6 +340,30 @@ onBeforeUnmount(() => {
   min-width: 0;
 }
 
+.audio-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+.audio-artist {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.audio-hint {
+  font-size: 12px;
+  color: var(--text-3);
+}
+
 .audio-player {
   width: 100%;
 }
@@ -339,33 +374,69 @@ onBeforeUnmount(() => {
   gap: 8px;
 }
 
+.ctrl-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: var(--radius-pill);
+  color: var(--text-2);
+}
+
+.ctrl-btn:hover {
+  background: var(--bg-hover);
+  color: var(--primary);
+}
+
+.ctrl-btn.is-active {
+  color: var(--primary);
+  background: var(--primary-weak);
+}
+
 .audio-playlist {
-  border-top: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
-  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
   max-height: 260px;
   overflow: auto;
+}
+
+.audio-playlist-label {
+  margin-bottom: 4px;
+  font-size: 12px;
+  color: var(--text-3);
 }
 
 .audio-playlist-item {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
-  padding: 8px 10px;
+  padding: 8px 12px;
   border: none;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: transparent;
-  color: inherit;
+  color: var(--text-2);
+  font-family: inherit;
+  font-size: 13px;
   text-align: left;
   cursor: pointer;
 }
 
 .audio-playlist-item:hover {
-  background: rgba(var(--v-theme-on-surface), 0.06);
+  background: var(--bg-hover);
+}
+
+.audio-playlist-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .audio-playlist-item--active {
-  background: rgba(var(--v-theme-primary), 0.12);
-  color: rgb(var(--v-theme-primary));
+  background: var(--primary-weak);
+  color: var(--primary);
 }
 </style>

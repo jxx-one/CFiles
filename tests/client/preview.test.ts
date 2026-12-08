@@ -1,8 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createVuetify } from 'vuetify'
-import * as components from 'vuetify/components'
-import * as directives from 'vuetify/directives'
 import TextEditorDialog from '../../src/client/components/TextEditorDialog.vue'
 import PreviewDialog from '../../src/client/components/PreviewDialog.vue'
 import TextViewer from '../../src/client/components/TextViewer.vue'
@@ -19,10 +16,6 @@ import {
 } from '../../src/client/lib/preview'
 import type { PreviewKind } from '../../src/client/lib/preview'
 import type { FileEntry } from '../../src/shared/types'
-
-function createTestVuetify() {
-  return createVuetify({ components, directives })
-}
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -284,7 +277,7 @@ describe('TextViewer', () => {
   function mountViewer(entry: FileEntry) {
     return mount(TextViewer, {
       props: { entry },
-      global: { plugins: [createTestVuetify()] },
+      global: { plugins: [] },
       attachTo: document.body,
     })
   }
@@ -347,13 +340,8 @@ describe('PreviewDialog', () => {
     const wrapper = mount(PreviewDialog, {
       props: { modelValue: true, entry, items: [entry, sibling] },
       global: {
-        plugins: [createTestVuetify()],
-        stubs: {
-          VDialog: {
-            props: ['modelValue'],
-            template: '<div v-if="modelValue"><slot /></div>',
-          },
-        },
+        plugins: [],
+        stubs: { teleport: true },
       },
       attachTo: document.body,
     })
@@ -390,13 +378,8 @@ describe('PreviewDialog', () => {
     const wrapper = mount(PreviewDialog, {
       props: { modelValue: true, entry, items: [entry, html, zip] },
       global: {
-        plugins: [createTestVuetify()],
-        stubs: {
-          VDialog: {
-            props: ['modelValue'],
-            template: '<div v-if="modelValue"><slot /></div>',
-          },
-        },
+        plugins: [],
+        stubs: { teleport: true },
       },
       attachTo: document.body,
     })
@@ -430,13 +413,8 @@ describe('PreviewDialog', () => {
         externalLoading: true,
       },
       global: {
-        plugins: [createTestVuetify()],
-        stubs: {
-          VDialog: {
-            props: ['modelValue'],
-            template: '<div v-if="modelValue"><slot /></div>',
-          },
-        },
+        plugins: [],
+        stubs: { teleport: true },
       },
       attachTo: document.body,
     })
@@ -509,13 +487,8 @@ describe('TextEditorDialog', () => {
     const wrapper = mount(TextEditorDialog, {
       props: { modelValue: true, entry: fileEntry() },
       global: {
-        plugins: [createTestVuetify()],
-        stubs: {
-          VDialog: {
-            props: ['modelValue'],
-            template: '<div v-if="modelValue" data-testid="dialog"><slot /></div>',
-          },
-        },
+        plugins: [],
+        stubs: { teleport: true },
       },
       attachTo: document.body,
     })

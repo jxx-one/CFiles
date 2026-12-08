@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import type { SiteSettings } from '../../shared/types'
 import { assignSettings, cloneSettings } from '../stores/settings'
+import Icon from './ui/Icon.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -34,7 +35,7 @@ watch(
 )
 
 // 每次修改都通知外层做实时预览；校验不通过时先不推送，避免非法颜色等中间
-// 状态进入 Vuetify 主题（也会产生控制台警告）。
+// 状态进入主题。
 watch(
   draft,
   (value) => {
@@ -221,9 +222,9 @@ const hasErrors = computed(() => Object.values(errors.value).some((message) => B
 const canSave = computed(() => !hasErrors.value && !props.saving)
 
 const themeOptions = [
-  { title: '跟随系统', value: 'system' },
-  { title: '浅色', value: 'light' },
-  { title: '深色', value: 'dark' },
+  { label: '跟随系统', value: 'system' },
+  { label: '浅色', value: 'light' },
+  { label: '深色', value: 'dark' },
 ]
 
 type NumericField =
@@ -248,314 +249,412 @@ function submit(): void {
 </script>
 
 <template>
-  <div>
-    <v-card variant="flat" border class="mb-4">
-      <v-card-title>基本信息</v-card-title>
-      <v-card-text>
-        <v-row>
-          <v-col cols="12" md="6">
-            <v-text-field
-              v-model="draft.title"
-              data-testid="title"
-              label="站点标题"
-              counter="100"
-              maxlength="100"
-              :error-messages="errors.title"
-            />
-          </v-col>
-          <v-col cols="12">
-            <v-textarea
-              v-model="draft.footer"
-              data-testid="footer"
-              label="页脚文字"
-              rows="3"
-              counter="2000"
-              maxlength="2000"
-              :error-messages="errors.footer"
-            />
-          </v-col>
-          <v-col cols="12" md="6">
-            <v-text-field
-              v-model="draft.logo.light"
-              data-testid="logo-light"
-              label="浅色 Logo 地址"
-              placeholder="留空则不显示 Logo"
-              :error-messages="errors.logoLight"
-            />
-          </v-col>
-          <v-col cols="12" md="6">
-            <v-text-field
-              v-model="draft.logo.dark"
-              data-testid="logo-dark"
-              label="深色 Logo 地址"
-              placeholder="留空则不显示 Logo"
-              :error-messages="errors.logoDark"
-            />
-          </v-col>
-        </v-row>
-      </v-card-text>
-    </v-card>
+  <div class="settings-form">
+    <!-- 基本信息 -->
+    <section class="card">
+      <div class="card-head">
+        <h2>基本信息</h2>
+      </div>
+      <div class="form-grid">
+        <div class="field span-6">
+          <label class="label" for="set-title">站点标题</label>
+          <el-input
+            id="set-title"
+            v-model="draft.title"
+            data-testid="title"
+            maxlength="100"
+            show-word-limit
+          />
+          <p v-if="errors.title" class="field-error">{{ errors.title }}</p>
+        </div>
 
-    <v-card variant="flat" border class="mb-4">
-      <v-card-title>外观</v-card-title>
-      <v-card-text>
-        <v-row>
-          <v-col cols="12" sm="6">
-            <v-text-field
-              v-model="draft.theme.light.primary"
-              data-testid="primary"
-              label="浅色主题主色"
-              placeholder="#4F46E5"
-              :error-messages="errors.primaryLight"
-            >
-              <template #append-inner>
-                <span
-                  class="color-dot"
-                  :style="{ backgroundColor: draft.theme.light.primary }"
-                />
-              </template>
-            </v-text-field>
-          </v-col>
-          <v-col cols="12" sm="6">
-            <v-text-field
-              v-model="draft.theme.light.secondary"
-              data-testid="secondary"
-              label="浅色主题次色"
-              placeholder="#7C3AED"
-              :error-messages="errors.secondaryLight"
-            >
-              <template #append-inner>
-                <span
-                  class="color-dot"
-                  :style="{ backgroundColor: draft.theme.light.secondary }"
-                />
-              </template>
-            </v-text-field>
-          </v-col>
-          <v-col cols="12" sm="6">
-            <v-text-field
-              v-model="draft.theme.dark.primary"
-              data-testid="primary-dark"
-              label="深色主题主色"
-              placeholder="#818CF8"
-              :error-messages="errors.primaryDark"
-            >
-              <template #append-inner>
-                <span
-                  class="color-dot"
-                  :style="{ backgroundColor: draft.theme.dark.primary }"
-                />
-              </template>
-            </v-text-field>
-          </v-col>
-          <v-col cols="12" sm="6">
-            <v-text-field
-              v-model="draft.theme.dark.secondary"
-              data-testid="secondary-dark"
-              label="深色主题次色"
-              placeholder="#A78BFA"
-              :error-messages="errors.secondaryDark"
-            >
-              <template #append-inner>
-                <span
-                  class="color-dot"
-                  :style="{ backgroundColor: draft.theme.dark.secondary }"
-                />
-              </template>
-            </v-text-field>
-          </v-col>
+        <div class="field span-6">
+          <label class="label" for="set-footer">页脚文字</label>
+          <el-input
+            id="set-footer"
+            v-model="draft.footer"
+            data-testid="footer"
+            type="textarea"
+            :rows="3"
+            maxlength="2000"
+            show-word-limit
+          />
+          <p v-if="errors.footer" class="field-error">{{ errors.footer }}</p>
+        </div>
 
-          <v-col cols="12" sm="6">
-            <v-select
-              v-model="draft.defaultTheme"
-              data-testid="default-theme"
-              :items="themeOptions"
-              item-title="title"
-              item-value="value"
-              label="默认主题"
-              :error-messages="errors.defaultTheme"
-            />
-          </v-col>
+        <div class="field span-6">
+          <label class="label" for="set-logo-light">浅色 Logo 地址</label>
+          <el-input
+            id="set-logo-light"
+            v-model="draft.logo.light"
+            data-testid="logo-light"
+            placeholder="留空则不显示 Logo"
+          />
+          <p v-if="errors.logoLight" class="field-error">{{ errors.logoLight }}</p>
+        </div>
 
-          <v-col cols="12" md="6">
-            <v-text-field
-              v-model="draft.background.light"
-              data-testid="background-light"
-              label="浅色背景图地址"
-              placeholder="留空则使用默认背景"
-              :error-messages="errors.backgroundLight"
-            />
-          </v-col>
-          <v-col cols="12" md="6">
-            <v-text-field
-              v-model="draft.background.dark"
-              data-testid="background-dark"
-              label="深色背景图地址"
-              placeholder="留空则使用默认背景"
-              :error-messages="errors.backgroundDark"
-            />
-          </v-col>
+        <div class="field span-6">
+          <label class="label" for="set-logo-dark">深色 Logo 地址</label>
+          <el-input
+            id="set-logo-dark"
+            v-model="draft.logo.dark"
+            data-testid="logo-dark"
+            placeholder="留空则不显示 Logo"
+          />
+          <p v-if="errors.logoDark" class="field-error">{{ errors.logoDark }}</p>
+        </div>
+      </div>
+    </section>
 
-          <v-col cols="12" md="4">
-            <v-slider
-              v-model="draft.glassmorphism.appbar"
-              data-testid="glass-appbar"
-              label="顶栏毛玻璃"
-              :min="0"
-              :max="100"
-              :step="1"
-              thumb-label
-              :error-messages="errors.glassAppbar"
-            />
-          </v-col>
-          <v-col cols="12" md="4">
-            <v-slider
-              v-model="draft.glassmorphism.filelist"
-              data-testid="glass-filelist"
-              label="文件列表毛玻璃"
-              :min="0"
-              :max="100"
-              :step="1"
-              thumb-label
-              :error-messages="errors.glassFilelist"
-            />
-          </v-col>
-          <v-col cols="12" md="4">
-            <v-slider
-              v-model="draft.glassmorphism.preview"
-              data-testid="glass-preview"
-              label="预览毛玻璃"
-              :min="0"
-              :max="100"
-              :step="1"
-              thumb-label
-              :error-messages="errors.glassPreview"
-            />
-          </v-col>
-        </v-row>
-      </v-card-text>
-    </v-card>
+    <!-- 外观 -->
+    <section class="card">
+      <div class="card-head">
+        <h2>外观</h2>
+      </div>
+      <div class="form-grid">
+        <div class="field span-3">
+          <label class="label" for="set-primary">浅色主题主色</label>
+          <div class="color-input">
+            <span class="color-dot" :style="{ background: draft.theme.light.primary }" />
+            <el-input id="set-primary" v-model="draft.theme.light.primary" data-testid="primary" placeholder="#4F46E5" />
+          </div>
+          <p v-if="errors.primaryLight" class="field-error">{{ errors.primaryLight }}</p>
+        </div>
 
-    <v-card variant="flat" border class="mb-4">
-      <v-card-title>功能</v-card-title>
-      <v-card-text>
-        <v-row>
-          <v-col cols="12" md="4">
-            <v-text-field
-              :model-value="draft.pageSize"
-              data-testid="pageSize"
-              label="每页数量"
-              type="number"
-              min="10"
-              max="500"
-              step="1"
-              :error-messages="errors.pageSize"
-              @update:model-value="setNumber('pageSize', $event)"
-            />
-          </v-col>
-          <v-col cols="12" md="4">
-            <v-text-field
-              :model-value="draft.tokenTtlHours"
-              data-testid="tokenTtlHours"
-              label="令牌有效期（小时）"
-              type="number"
-              min="1"
-              max="720"
-              step="1"
-              :error-messages="errors.tokenTtlHours"
-              @update:model-value="setNumber('tokenTtlHours', $event)"
-            />
-          </v-col>
-          <v-col cols="12" md="4">
-            <v-text-field
-              :model-value="draft.uploadThresholdMiB"
-              data-testid="uploadThresholdMiB"
-              label="分片上传阈值（MiB）"
-              type="number"
-              min="5"
-              max="500"
-              step="1"
-              :error-messages="errors.uploadThresholdMiB"
-              @update:model-value="setNumber('uploadThresholdMiB', $event)"
-            />
-          </v-col>
-          <v-col cols="12" md="4">
-            <v-text-field
-              :model-value="draft.maxFileSizeGiB"
-              data-testid="maxFileSizeGiB"
-              label="单文件大小上限（GiB）"
-              type="number"
-              min="1"
-              max="10"
-              step="1"
-              :error-messages="errors.maxFileSizeGiB"
-              @update:model-value="setNumber('maxFileSizeGiB', $event)"
-            />
-          </v-col>
-          <v-col cols="12" md="4">
-            <v-text-field
-              :model-value="draft.zipMemoryLimitMiB"
-              data-testid="zipMemoryLimitMiB"
-              label="压缩内存上限（MiB）"
-              type="number"
-              min="50"
-              max="1000"
-              step="1"
-              :error-messages="errors.zipMemoryLimitMiB"
-              @update:model-value="setNumber('zipMemoryLimitMiB', $event)"
-            />
-          </v-col>
-          <v-col cols="12" md="4">
-            <v-switch
-              v-model="draft.preferPreview"
-              data-testid="preferPreview"
-              label="优先在线预览"
-              color="primary"
-              hide-details
-            />
-          </v-col>
-          <v-col cols="12" md="4">
-            <v-switch
-              v-model="draft.externalViewer"
-              data-testid="externalViewer"
-              label="允许调用外部查看器"
-              color="primary"
-              hide-details
-            />
-          </v-col>
-        </v-row>
-      </v-card-text>
-    </v-card>
+        <div class="field span-3">
+          <label class="label" for="set-secondary">浅色主题次色</label>
+          <div class="color-input">
+            <span class="color-dot" :style="{ background: draft.theme.light.secondary }" />
+            <el-input id="set-secondary" v-model="draft.theme.light.secondary" data-testid="secondary" placeholder="#7C3AED" />
+          </div>
+          <p v-if="errors.secondaryLight" class="field-error">{{ errors.secondaryLight }}</p>
+        </div>
 
-    <div class="d-flex flex-wrap justify-end ga-3">
-      <v-btn
-        data-testid="reset"
-        variant="text"
-        color="error"
-        :disabled="saving"
-        @click="emit('reset')"
-      >
+        <div class="field span-3">
+          <label class="label" for="set-primary-dark">深色主题主色</label>
+          <div class="color-input">
+            <span class="color-dot" :style="{ background: draft.theme.dark.primary }" />
+            <el-input id="set-primary-dark" v-model="draft.theme.dark.primary" data-testid="primary-dark" placeholder="#818CF8" />
+          </div>
+          <p v-if="errors.primaryDark" class="field-error">{{ errors.primaryDark }}</p>
+        </div>
+
+        <div class="field span-3">
+          <label class="label" for="set-secondary-dark">深色主题次色</label>
+          <div class="color-input">
+            <span class="color-dot" :style="{ background: draft.theme.dark.secondary }" />
+            <el-input id="set-secondary-dark" v-model="draft.theme.dark.secondary" data-testid="secondary-dark" placeholder="#A78BFA" />
+          </div>
+          <p v-if="errors.secondaryDark" class="field-error">{{ errors.secondaryDark }}</p>
+        </div>
+
+        <div class="field span-3">
+          <label class="label" for="set-theme">默认主题</label>
+          <el-select id="set-theme" v-model="draft.defaultTheme" data-testid="default-theme" style="width: 100%">
+            <el-option v-for="opt in themeOptions" :key="opt.value" :label="opt.label" :value="opt.value" />
+          </el-select>
+          <p v-if="errors.defaultTheme" class="field-error">{{ errors.defaultTheme }}</p>
+        </div>
+
+        <div class="field span-3">
+          <label class="label" for="set-bg-light">浅色背景图地址</label>
+          <el-input id="set-bg-light" v-model="draft.background.light" data-testid="background-light" placeholder="留空则使用默认背景" />
+          <p v-if="errors.backgroundLight" class="field-error">{{ errors.backgroundLight }}</p>
+        </div>
+
+        <div class="field span-3">
+          <label class="label" for="set-bg-dark">深色背景图地址</label>
+          <el-input id="set-bg-dark" v-model="draft.background.dark" data-testid="background-dark" placeholder="留空则使用默认背景" />
+          <p v-if="errors.backgroundDark" class="field-error">{{ errors.backgroundDark }}</p>
+        </div>
+
+        <div class="field span-3">
+          <label class="label">顶栏毛玻璃</label>
+          <div class="slider-row">
+            <el-slider v-model="draft.glassmorphism.appbar" data-testid="glass-appbar" :min="0" :max="100" :step="1" :show-tooltip="true" />
+            <span class="slider-value num">{{ draft.glassmorphism.appbar }}</span>
+          </div>
+          <p v-if="errors.glassAppbar" class="field-error">{{ errors.glassAppbar }}</p>
+        </div>
+
+        <div class="field span-3">
+          <label class="label">文件列表毛玻璃</label>
+          <div class="slider-row">
+            <el-slider v-model="draft.glassmorphism.filelist" data-testid="glass-filelist" :min="0" :max="100" :step="1" />
+            <span class="slider-value num">{{ draft.glassmorphism.filelist }}</span>
+          </div>
+          <p v-if="errors.glassFilelist" class="field-error">{{ errors.glassFilelist }}</p>
+        </div>
+
+        <div class="field span-3">
+          <label class="label">预览毛玻璃</label>
+          <div class="slider-row">
+            <el-slider v-model="draft.glassmorphism.preview" data-testid="glass-preview" :min="0" :max="100" :step="1" />
+            <span class="slider-value num">{{ draft.glassmorphism.preview }}</span>
+          </div>
+          <p v-if="errors.glassPreview" class="field-error">{{ errors.glassPreview }}</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 功能 -->
+    <section class="card">
+      <div class="card-head">
+        <h2>功能与限制</h2>
+      </div>
+      <div class="form-grid">
+        <div class="field span-3">
+          <label class="label" for="set-page-size">每页数量</label>
+          <el-input-number
+            id="set-page-size"
+            :model-value="draft.pageSize"
+            data-testid="pageSize"
+            :min="10"
+            :max="500"
+            :step="1"
+            controls-position="right"
+            style="width: 100%"
+            @update:model-value="setNumber('pageSize', $event)"
+          />
+          <p v-if="errors.pageSize" class="field-error">{{ errors.pageSize }}</p>
+        </div>
+
+        <div class="field span-3">
+          <label class="label" for="set-ttl">令牌有效期（小时）</label>
+          <el-input-number
+            id="set-ttl"
+            :model-value="draft.tokenTtlHours"
+            data-testid="tokenTtlHours"
+            :min="1"
+            :max="720"
+            :step="1"
+            controls-position="right"
+            style="width: 100%"
+            @update:model-value="setNumber('tokenTtlHours', $event)"
+          />
+          <p v-if="errors.tokenTtlHours" class="field-error">{{ errors.tokenTtlHours }}</p>
+        </div>
+
+        <div class="field span-3">
+          <label class="label" for="set-threshold">分片上传阈值（MiB）</label>
+          <el-input-number
+            id="set-threshold"
+            :model-value="draft.uploadThresholdMiB"
+            data-testid="uploadThresholdMiB"
+            :min="5"
+            :max="500"
+            :step="1"
+            controls-position="right"
+            style="width: 100%"
+            @update:model-value="setNumber('uploadThresholdMiB', $event)"
+          />
+          <p v-if="errors.uploadThresholdMiB" class="field-error">{{ errors.uploadThresholdMiB }}</p>
+        </div>
+
+        <div class="field span-3">
+          <label class="label" for="set-max-file">单文件大小上限（GiB）</label>
+          <el-input-number
+            id="set-max-file"
+            :model-value="draft.maxFileSizeGiB"
+            data-testid="maxFileSizeGiB"
+            :min="1"
+            :max="10"
+            :step="1"
+            controls-position="right"
+            style="width: 100%"
+            @update:model-value="setNumber('maxFileSizeGiB', $event)"
+          />
+          <p v-if="errors.maxFileSizeGiB" class="field-error">{{ errors.maxFileSizeGiB }}</p>
+        </div>
+
+        <div class="field span-3">
+          <label class="label" for="set-zip-mem">压缩内存上限（MiB）</label>
+          <el-input-number
+            id="set-zip-mem"
+            :model-value="draft.zipMemoryLimitMiB"
+            data-testid="zipMemoryLimitMiB"
+            :min="50"
+            :max="1000"
+            :step="1"
+            controls-position="right"
+            style="width: 100%"
+            @update:model-value="setNumber('zipMemoryLimitMiB', $event)"
+          />
+          <p v-if="errors.zipMemoryLimitMiB" class="field-error">{{ errors.zipMemoryLimitMiB }}</p>
+        </div>
+
+        <div class="field span-3 switch-field">
+          <div class="switch-copy">
+            <span class="label">优先在线预览</span>
+            <span class="switch-hint">点击文件时直接打开预览而不是下载</span>
+          </div>
+          <el-switch v-model="draft.preferPreview" data-testid="preferPreview" />
+        </div>
+
+        <div class="field span-6 switch-field">
+          <div class="switch-copy">
+            <span class="label">允许调用外部查看器</span>
+            <span class="switch-hint">Office、draw.io、Photopea 等第三方预览</span>
+          </div>
+          <el-switch v-model="draft.externalViewer" data-testid="externalViewer" />
+        </div>
+      </div>
+    </section>
+
+    <!-- 底部操作 -->
+    <div class="form-actions">
+      <div v-if="hasErrors" class="actions-hint">
+        <Icon icon="mdi-alert-circle-outline" :size="16" />
+        有 {{ Object.values(errors).filter(Boolean).length }} 处需要修正后才能保存
+      </div>
+      <div class="spacer" />
+      <el-button data-testid="reset" :disabled="saving" @click="emit('reset')">
         恢复默认
-      </v-btn>
-      <v-btn
+      </el-button>
+      <el-button
+        type="primary"
         data-testid="save"
-        color="primary"
         :disabled="!canSave"
         :loading="saving"
         @click="submit"
       >
         保存设置
-      </v-btn>
+      </el-button>
     </div>
   </div>
 </template>
 
 <style scoped>
+.settings-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.form-grid > .span-3 {
+  grid-column: span 3;
+}
+
+.form-grid > .span-6 {
+  grid-column: span 6;
+}
+
+@media (max-width: 1199px) {
+  .form-grid > .span-3 {
+    grid-column: span 6;
+  }
+}
+
+@media (max-width: 767px) {
+  .form-grid > .span-3,
+  .form-grid > .span-6 {
+    grid-column: span 12;
+  }
+}
+
+.field {
+  min-width: 0;
+}
+
+.label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.field-error {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--danger);
+}
+
+.color-input {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .color-dot {
-  display: inline-block;
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
+  flex: none;
   border-radius: 50%;
-  border: 1px solid rgba(0, 0, 0, 0.2);
+  border: 1px solid var(--border-strong);
+}
+
+.slider-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.slider-row :deep(.el-slider) {
+  flex: 1;
+}
+
+.slider-value {
+  width: 32px;
+  text-align: right;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.switch-field {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+}
+
+.switch-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.switch-copy .label {
+  margin: 0;
+}
+
+.switch-hint {
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.form-actions {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 20px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-2);
+}
+
+.actions-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--warning);
+}
+
+.spacer {
+  flex: 1;
 }
 </style>

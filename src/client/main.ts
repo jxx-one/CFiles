@@ -1,10 +1,30 @@
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
-import { createVuetify } from 'vuetify'
-import * as components from 'vuetify/components'
-import * as directives from 'vuetify/directives'
-import 'vuetify/styles'
+import {
+  ElAlert,
+  ElButton,
+  ElDialog,
+  ElDropdown,
+  ElDropdownItem,
+  ElDropdownMenu,
+  ElInput,
+  ElInputNumber,
+  ElOption,
+  ElPagination,
+  ElProgress,
+  ElSelect,
+  ElSkeleton,
+  ElSlider,
+  ElSwitch,
+  provideGlobalConfig,
+} from 'element-plus'
+import zhCn from 'element-plus/es/locale/lang/zh-cn'
+import 'element-plus/dist/index.css'
+import 'element-plus/theme-chalk/dark/css-vars.css'
 import '@mdi/font/css/materialdesignicons.css'
+import './styles/tokens.css'
+import './styles/base.css'
+import './styles/element-override.css'
 import App from './App.vue'
 import { createAppRouter } from './router'
 import { api } from './api/client'
@@ -14,9 +34,39 @@ import {
   cloneSettings,
   useSettingsStore,
 } from './stores/settings'
-import { applyCssVars, buildTheme, readThemePreference, resolveDefaultTheme } from './theme'
+import {
+  applyCssVars,
+  fromSiteTheme,
+  initTheme,
+  writeThemeMode,
+} from './theme'
 import { defaultSiteSettings } from '../shared/site-config'
 import type { SiteSettings } from '../shared/types'
+
+/**
+ * 按需注册 Element Plus 组件。
+ *
+ * 直接 `app.use(ElementPlus)` 会把全部一百多个组件打进首屏，构建产物里
+ * 这一项就占了一多半体积。这里只注册模板里真正用到的那些，其余由
+ * rollup 摇树掉。新增组件时记得在这里补一行。
+ */
+const components = [
+  ElAlert,
+  ElButton,
+  ElDialog,
+  ElDropdown,
+  ElDropdownItem,
+  ElDropdownMenu,
+  ElInput,
+  ElInputNumber,
+  ElOption,
+  ElPagination,
+  ElProgress,
+  ElSelect,
+  ElSkeleton,
+  ElSlider,
+  ElSwitch,
+]
 
 type ConfigResponse = {
   settings?: SiteSettings
@@ -49,25 +99,24 @@ async function loadInitialSettings(): Promise<SiteSettings> {
 }
 
 async function bootstrap() {
-  // 先拿到站点设置，Vuetify 的初始主题和 CSS 变量都要用它。
   const initialSettings = await loadInitialSettings()
 
-  const vuetify = createVuetify({
-    components,
-    directives,
-    icons: {
-      defaultSet: 'mdi',
-    },
-    theme: {
-      defaultTheme:
-        readThemePreference() ?? resolveDefaultTheme(initialSettings.defaultTheme),
-      themes: buildTheme(initialSettings),
-    },
-  })
+  // 没有用户手选时，用站点默认主题兜底（system → auto）。
+  const stored = window.localStorage.getItem('ui-theme') === null
+  if (stored) {
+    writeThemeMode(fromSiteTheme(initialSettings.defaultTheme))
+  }
+  initTheme(fromSiteTheme(initialSettings.defaultTheme))
 
   const app = createApp(App)
   const pinia = createPinia()
   app.use(pinia)
+
+  // 按需注册的组件同样需要中文语言包（分页、空态等内置文案）。
+  provideGlobalConfig({ locale: zhCn }, app, true)
+  for (const component of components) {
+    app.use(component)
+  }
 
   // store 的默认值来自 defaultSiteSettings；这里把运行时设置合并进去。
   const settingsStore = useSettingsStore(pinia)
@@ -80,7 +129,6 @@ async function bootstrap() {
 
   const router = createAppRouter(pinia)
   app.use(router)
-  app.use(vuetify)
 
   await router.isReady()
   app.mount('#app')

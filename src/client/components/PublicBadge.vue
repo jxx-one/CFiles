@@ -15,17 +15,12 @@ const label = computed(() => {
   }
   return ''
 })
+
+const tone = computed(() => (props.entry.isPublic ? 'tag--success' : 'tag--info'))
 </script>
 
 <template>
-  <v-chip
-    v-if="label"
-    :color="entry.isPublic ? 'success' : 'info'"
-    size="x-small"
-    variant="tonal"
-    label
-    data-testid="public-badge"
-  >
+  <span v-if="label" class="tag" :class="tone" data-testid="public-badge">
     {{ label }}
-  </v-chip>
+  </span>
 </template>

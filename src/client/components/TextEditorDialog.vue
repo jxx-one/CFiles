@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import type { FileEntry } from '../../shared/types'
 import { api, ApiError } from '../api/client'
+import Icon from './ui/Icon.vue'
 
 interface ContentResponse {
   content: string
@@ -184,124 +185,181 @@ watch(
 </script>
 
 <template>
-  <v-dialog
+  <el-dialog
     :model-value="props.modelValue"
-    max-width="960"
-    scrollable
+    width="960px"
+    top="6vh"
+    align-center
+    :close-on-click-modal="!saving"
+    class="editor-dialog"
     @update:model-value="onDialogUpdate"
   >
-    <v-card class="text-editor-card">
-      <v-toolbar density="compact" color="transparent">
-        <v-toolbar-title class="text-body-1">
-          编辑文本 · {{ props.entry.name }}
-        </v-toolbar-title>
-        <v-spacer />
-        <v-btn icon="mdi-close" variant="text" aria-label="关闭" @click="close" />
-      </v-toolbar>
+    <template #header>
+      <div class="editor-head">
+        <Icon icon="mdi-pencil-outline" :size="18" class="head-icon" />
+        <span class="head-title">编辑文本 · {{ props.entry.name }}</span>
+      </div>
+    </template>
 
-      <v-divider />
+    <div class="editor-body">
+      <div v-if="loading" class="load-line" role="status" aria-label="加载中">
+        <span class="load-bar" />
+      </div>
 
-      <v-card-text class="text-editor-body">
-        <v-progress-linear v-if="loading" indeterminate color="primary" />
+      <el-alert
+        v-if="conflict"
+        type="warning"
+        :closable="false"
+        show-icon
+        class="mb"
+        data-testid="conflict"
+      >
+        <div class="alert-title">文件已被修改</div>
+        <div class="alert-text">
+          {{ conflictMessage || '文件已被修改，请刷新后重试' }}
+        </div>
+        <div class="alert-text">
+          请选择“重新加载”获取最新内容，或用“覆盖保存”强制写入当前内容。
+        </div>
+      </el-alert>
 
-        <v-alert
+      <el-alert
+        v-if="error"
+        type="error"
+        :closable="false"
+        show-icon
+        class="mb"
+        data-testid="editor-error"
+      >
+        {{ error }}
+      </el-alert>
+
+      <div class="editor-shell">
+        <pre ref="lineNumbersRef" class="line-numbers" aria-hidden="true">{{ lineNumbers }}</pre>
+        <textarea
+          ref="editorRef"
+          v-model="content"
+          data-testid="editor"
+          class="editor-textarea"
+          spellcheck="false"
+          autocapitalize="off"
+          autocomplete="off"
+          wrap="off"
+          :disabled="loading"
+          @scroll="onEditorScroll"
+        />
+      </div>
+
+      <div class="editor-foot">
+        <span class="num">{{ lineCount }} 行 · 最多 2 MiB</span>
+        <span v-if="etag" class="etag">etag {{ etag.slice(0, 8) }}</span>
+      </div>
+    </div>
+
+    <template #footer>
+      <div class="editor-actions">
+        <el-button data-testid="reload" :disabled="saving" @click="reload">
+          重新加载
+        </el-button>
+        <el-button
           v-if="conflict"
           type="warning"
-          variant="tonal"
-          class="mb-3"
-          data-testid="conflict"
-        >
-          <div class="font-weight-medium">文件已被修改</div>
-          <div class="text-body-2">
-            {{ conflictMessage || '文件已被修改，请刷新后重试' }}
-          </div>
-          <div class="text-body-2 mt-1">
-            请选择“重新加载”获取最新内容，或用“覆盖保存”强制写入当前内容。
-          </div>
-        </v-alert>
-
-        <v-alert
-          v-if="error"
-          type="error"
-          variant="tonal"
-          class="mb-3"
-          data-testid="editor-error"
-        >
-          {{ error }}
-        </v-alert>
-
-        <div class="editor-shell">
-          <pre
-            ref="lineNumbersRef"
-            class="line-numbers"
-            aria-hidden="true"
-          >{{ lineNumbers }}</pre>
-          <textarea
-            ref="editorRef"
-            v-model="content"
-            data-testid="editor"
-            class="editor-textarea"
-            spellcheck="false"
-            autocapitalize="off"
-            autocomplete="off"
-            wrap="off"
-            :disabled="loading"
-            @scroll="onEditorScroll"
-          />
-        </div>
-
-        <div class="text-caption text-medium-emphasis mt-2">
-          {{ lineCount }} 行 · 最多 2 MiB
-        </div>
-      </v-card-text>
-
-      <v-divider />
-
-      <v-card-actions>
-        <v-btn data-testid="reload" variant="text" :disabled="saving" @click="reload">
-          重新加载
-        </v-btn>
-        <v-btn
-          v-if="conflict"
           data-testid="overwrite"
-          color="warning"
-          variant="flat"
           :loading="saving"
           @click="overwrite"
         >
           覆盖保存
-        </v-btn>
-        <v-spacer />
-        <v-btn variant="text" :disabled="saving" @click="close">取消</v-btn>
-        <v-btn
+        </el-button>
+        <div class="spacer" />
+        <el-button :disabled="saving" @click="close">取消</el-button>
+        <el-button
+          type="primary"
           data-testid="save"
-          color="primary"
-          variant="flat"
           :loading="saving"
           :disabled="loading"
           @click="save"
         >
           保存
-        </v-btn>
-      </v-card-actions>
-    </v-card>
-  </v-dialog>
+        </el-button>
+      </div>
+    </template>
+  </el-dialog>
 </template>
 
 <style scoped>
-.text-editor-body {
+.editor-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.head-icon {
+  color: var(--primary);
+  flex: none;
+}
+
+.head-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-1);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.editor-body {
   display: flex;
   flex-direction: column;
+}
+
+.mb {
+  margin-bottom: 12px;
+}
+
+.alert-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.alert-text {
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.load-line {
+  height: 2px;
+  margin-bottom: 8px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--bg-hover);
+}
+
+.load-bar {
+  display: block;
+  width: 30%;
+  height: 100%;
+  background: var(--primary);
+  animation: slide 1.1s ease-in-out infinite;
+}
+
+@keyframes slide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(400%);
+  }
 }
 
 .editor-shell {
   display: flex;
   min-height: 320px;
-  max-height: 62vh;
-  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
-  border-radius: 8px;
+  max-height: 56vh;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
   overflow: hidden;
-  background: rgba(var(--v-theme-on-surface), 0.04);
+  background: var(--bg-subtle);
 }
 
 .line-numbers {
@@ -311,11 +369,12 @@ watch(
   overflow: hidden;
   text-align: right;
   user-select: none;
-  color: rgba(var(--v-theme-on-surface), 0.45);
-  font-family: 'JetBrains Mono', 'Fira Code', Consolas, 'Courier New', monospace;
+  color: var(--text-3);
+  font-family: var(--font-mono);
   font-size: 13px;
   line-height: 1.6;
-  background: rgba(var(--v-theme-on-surface), 0.04);
+  border-right: 1px solid var(--border);
+  background: var(--bg-hover);
 }
 
 .editor-textarea {
@@ -328,11 +387,40 @@ watch(
   resize: none;
   overflow: auto;
   background: transparent;
-  color: rgb(var(--v-theme-on-surface));
-  font-family: 'JetBrains Mono', 'Fira Code', Consolas, 'Courier New', monospace;
+  color: var(--text-1);
+  font-family: var(--font-mono);
   font-size: 13px;
   line-height: 1.6;
   tab-size: 2;
   white-space: pre;
+}
+
+.editor-textarea:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
+.editor-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.etag {
+  font-family: var(--font-mono);
+}
+
+.editor-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.spacer {
+  flex: 1;
 }
 </style>

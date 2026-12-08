@@ -2,9 +2,6 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory } from 'vue-router'
-import { createVuetify } from 'vuetify'
-import * as components from 'vuetify/components'
-import * as directives from 'vuetify/directives'
 import type { VueWrapper } from '@vue/test-utils'
 import type { Component } from 'vue'
 import { createAppRouter } from '../../src/client/router'
@@ -33,19 +30,8 @@ vi.mock('../../src/client/lib/zip', () => ({
   downloadFolderZip: zipMocks.downloadFolderZip,
 }))
 
-/** 测试里把对话框直接渲染到当前 wrapper，便于断言内容。 */
-const VDialogStub: Component = {
-  props: { modelValue: Boolean },
-  template:
-    '<div v-if="modelValue" data-testid="dialog-stub"><slot /></div>',
-}
-
 /** files.test.ts 里挂载过的组件；afterEach 统一卸载，避免页面级监听器串测试。 */
 const mountedWrappers: VueWrapper[] = []
-
-function createTestVuetify() {
-  return createVuetify({ components, directives })
-}
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -175,7 +161,7 @@ async function mountFiles(options: MountFilesOptions = {}) {
 
   const wrapper = mount(FilesView, {
     global: {
-      plugins: [createTestVuetify(), pinia, router],
+      plugins: [pinia, router],
       stubs: options.stubs,
     },
   })
@@ -203,7 +189,7 @@ async function mountFileList(options: MountFileListOptions) {
       sort: options.sort ?? 'name',
       order: options.order ?? 'asc',
     },
-    global: { plugins: [createTestVuetify()] },
+    global: { plugins: [] },
     attachTo: document.body,
   })
   mountedWrappers.push(wrapper as VueWrapper)
@@ -228,7 +214,7 @@ async function settle(): Promise<void> {
 beforeEach(() => {
   // 用内存实现替换 localStorage，避免依赖 Node 的实验性实现并隔离测试状态。
   vi.stubGlobal('localStorage', createMemoryStorage())
-  // happy-dom 没有实现 visualViewport，Vuetify 的菜单定位需要它存在。
+  // happy-dom 没有实现 visualViewport，浮层定位需要它存在。
   vi.stubGlobal('visualViewport', {
     width: 1024,
     height: 768,
@@ -242,10 +228,22 @@ beforeEach(() => {
   })
 })
 
-afterEach(() => {
-  for (const wrapper of mountedWrappers.splice(0)) {
+afterEach(async () => {
+  const wrappers = mountedWrappers.splice(0)
+
+  // 展开状态下的 el-dropdown 还在排队做定位更新，此时直接卸载会让 floating-ui
+  // 的异步 promise 在组件消失后落地，产生 “Maximum recursive updates exceeded”
+  // 这类未处理拒绝（真实浏览器里关闭再卸载不会触发）。先关弹层再卸载。
+  document.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+  )
+  await flushPromises()
+
+  for (const wrapper of wrappers) {
     wrapper.unmount()
   }
+  await flushPromises()
+
   vi.unstubAllGlobals()
   document.body.innerHTML = ''
 })
@@ -496,7 +494,7 @@ describe('FilesView', () => {
     expect(first.searchParams.get('pageSize')).toBe('2')
 
     const pageTwo = wrapper
-      .findAll('.v-pagination__item button')
+      .findAll('.el-pager li')
       .find((item) => item.text() === '2')
     expect(pageTwo).toBeTruthy()
 
@@ -528,7 +526,7 @@ describe('FilesView', () => {
     })
 
     const pageTwo = wrapper
-      .findAll('.v-pagination__item button')
+      .findAll('.el-pager li')
       .find((item) => item.text() === '2')
     expect(pageTwo).toBeTruthy()
     await pageTwo?.trigger('click')
@@ -601,7 +599,7 @@ describe('FilesView', () => {
     const text = wrapper.text()
     expect(text).toContain('上传')
     expect(text).toContain('新建文件夹')
-    expect(text).toContain('新建文本文件')
+    expect(text).toContain('新建文本')
 
     const trigger = wrapper.find('.file-actions-trigger')
     expect(trigger.exists()).toBe(true)
@@ -665,13 +663,24 @@ function textResponse(body: string): Response {
 }
 
 function clickMenuItem(label: string): void {
-  const item = Array.from(document.body.querySelectorAll('.v-list-item')).find(
-    (element) => element.textContent?.includes(label),
-  )
-  if (!(item instanceof HTMLElement)) {
-    throw new Error(`未找到菜单项：${label}`)
+  // 下拉菜单默认 teleport 到 body；测试里 stub 掉 teleport 后它留在组件内部，
+  // 所以两处都要找，否则会因为选择器找不到而误报。
+  const roots: ParentNode[] = [document.body]
+  for (const wrapper of mountedWrappers) {
+    roots.push(wrapper.element as ParentNode)
   }
-  item.click()
+
+  for (const root of roots) {
+    const item = Array.from(
+      root.querySelectorAll('.el-dropdown-menu__item'),
+    ).find((element) => element.textContent?.includes(label))
+    if (item instanceof HTMLElement) {
+      item.click()
+      return
+    }
+  }
+
+  throw new Error(`未找到菜单项：${label}`)
 }
 
 function tokenCalls(fetchMock: ReturnType<typeof vi.fn>) {
@@ -686,7 +695,7 @@ describe('FilesView previews and editor', () => {
     const entry = fileEntry({ name: 'readme.txt', path: '/readme.txt' })
     const { wrapper, settings } = await mountFiles({
       response: listResponse({ items: [entry], total: 1 }),
-      stubs: { VDialog: VDialogStub },
+      stubs: { teleport: true, transition: false },
       responder: (url) =>
         url.pathname === '/readme.txt' ? textResponse('hello') : undefined,
     })
@@ -698,7 +707,7 @@ describe('FilesView previews and editor', () => {
 
     expect(openSpy).not.toHaveBeenCalled()
     expect(wrapper.findComponent(PreviewDialog).exists()).toBe(true)
-    expect(wrapper.find('[data-testid="dialog-stub"]').text()).toContain(
+    expect(wrapper.find('.el-dialog').text()).toContain(
       'readme.txt',
     )
     openSpy.mockRestore()
@@ -709,7 +718,7 @@ describe('FilesView previews and editor', () => {
     const { wrapper, settings } = await mountFiles({
       isAdmin: true,
       response: listResponse({ items: [entry], total: 1 }),
-      stubs: { VDialog: VDialogStub },
+      stubs: { teleport: true, transition: false },
       responder: (url) =>
         url.pathname === '/%E8%AF%B4%E6%98%8E.txt'
           ? textResponse('hello')
@@ -737,7 +746,7 @@ describe('FilesView previews and editor', () => {
     const { wrapper, settings } = await mountFiles({
       isAdmin: true,
       response: listResponse({ items: [entry], total: 1 }),
-      stubs: { VDialog: VDialogStub },
+      stubs: { teleport: true, transition: false },
       responder: (url) =>
         url.pathname === '/api/token'
           ? jsonResponse({ url: 'https://cdn.example.com/合同.docx?token=x' })
@@ -750,7 +759,7 @@ describe('FilesView previews and editor', () => {
     await settle()
 
     expect(wrapper.findComponent(PreviewDialog).exists()).toBe(true)
-    expect(wrapper.find('[data-testid="dialog-stub"]').text()).toContain(
+    expect(wrapper.find('.el-dialog').text()).toContain(
       '合同.docx',
     )
   })
@@ -764,7 +773,7 @@ describe('FilesView previews and editor', () => {
     })
     const { wrapper, settings } = await mountFiles({
       response: listResponse({ items: [entry], total: 1 }),
-      stubs: { VDialog: VDialogStub },
+      stubs: { teleport: true, transition: false },
       responder: (url) =>
         url.pathname === '/index.html'
           ? textResponse('<h1>Hi</h1>')
@@ -775,7 +784,7 @@ describe('FilesView previews and editor', () => {
     await wrapper.find('[data-testid="file-row"] .file-name').trigger('click')
     await settle()
 
-    const dialog = wrapper.find('[data-testid="dialog-stub"]')
+    const dialog = wrapper.find('.el-dialog')
     expect(dialog.text()).toContain('<h1>Hi</h1>')
     // 源码被转义：对话框里不存在真正的标题元素。
     expect(dialog.find('h1').exists()).toBe(false)
@@ -799,7 +808,7 @@ describe('FilesView previews and editor', () => {
         items: [note, movie, subtitle],
         total: 3,
       }),
-      stubs: { VDialog: VDialogStub },
+      stubs: { teleport: true, transition: false },
       responder: (url) =>
         url.pathname === '/note.txt' ? textResponse('hello') : undefined,
     })
@@ -827,7 +836,7 @@ describe('FilesView previews and editor', () => {
     })
     const { wrapper, settings } = await mountFiles({
       response: listResponse({ items: [entry], total: 1 }),
-      stubs: { VDialog: VDialogStub },
+      stubs: { teleport: true, transition: false },
       responder: (url) =>
         url.pathname === '/api/token'
           ? jsonResponse(
@@ -854,7 +863,7 @@ describe('FilesView previews and editor', () => {
     const { wrapper, fetchMock } = await mountFiles({
       isAdmin: true,
       response: listResponse({ items: [entry], total: 1 }),
-      stubs: { VDialog: VDialogStub },
+      stubs: { teleport: true, transition: false },
       responder: (url, init) => {
         if (url.pathname !== '/api/content') {
           return undefined
@@ -908,7 +917,7 @@ describe('FilesView previews and editor', () => {
         items: [privateDoc, publicDoc, privateText],
         total: 3,
       }),
-      stubs: { VDialog: VDialogStub },
+      stubs: { teleport: true, transition: false },
       responder: (url) => {
         if (url.pathname === '/api/token') {
           return jsonResponse({
@@ -1330,7 +1339,8 @@ describe('FilesView uploads', () => {
       responder: uploadResponder,
     })
 
-    expect(wrapper.text()).not.toContain('上传')
+    // 空态说明里会提到“上传”，所以按控件本身判断游客没有上传入口。
+    expect(wrapper.find('[data-testid="upload-menu-button"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="file-input"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="folder-input"]').exists()).toBe(false)
 

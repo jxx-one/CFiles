@@ -7,9 +7,6 @@ import {
   createRouter,
   type Router,
 } from 'vue-router'
-import { createVuetify } from 'vuetify'
-import * as components from 'vuetify/components'
-import * as directives from 'vuetify/directives'
 import { createAppRouter } from '../../src/client/router'
 import { useAuthStore } from '../../src/client/stores/auth'
 import { useSettingsStore } from '../../src/client/stores/settings'
@@ -28,10 +25,6 @@ import type {
   SiteSettings,
   StatsResponse,
 } from '../../src/shared/types'
-
-function createTestVuetify() {
-  return createVuetify({ components, directives })
-}
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -71,13 +64,6 @@ function folderEntry(overrides: Partial<FileEntry> = {}): FileEntry {
 }
 
 const Dummy = { template: '<div />' }
-
-/** 测试里把 v-dialog 直接渲染到当前 wrapper，便于断言内容。 */
-const VDialogStub: Component = {
-  props: { modelValue: Boolean },
-  template:
-    '<div v-if="modelValue" data-testid="dialog-stub"><slot /></div>',
-}
 
 /** Waits for the router's async navigation and any resulting reload. */
 async function settle(): Promise<void> {
@@ -126,7 +112,7 @@ async function mountView(
   const wrapper = mount(component, {
     props,
     global: {
-      plugins: [createTestVuetify(), pinia, router],
+      plugins: [pinia, router],
       stubs: options.stubs,
     },
   })
@@ -178,7 +164,7 @@ function statsResponse(overrides: Partial<StatsResponse> = {}): StatsResponse {
 }
 
 beforeEach(() => {
-  // happy-dom 没有实现 visualViewport，Vuetify 的浮层定位需要它存在。
+  // happy-dom 没有实现 visualViewport，浮层定位需要它存在。
   vi.stubGlobal('visualViewport', {
     width: 1024,
     height: 768,
@@ -575,7 +561,7 @@ describe('SearchView', () => {
       {},
       {
         path: '/search?q=说明',
-        stubs: { VDialog: VDialogStub },
+        stubs: { teleport: true, transition: false },
         setup: (pinia) => {
           useSettingsStore(pinia).settings.preferPreview = true
         },
@@ -588,7 +574,7 @@ describe('SearchView', () => {
       .trigger('click')
     await settle()
 
-    expect(wrapper.find('[data-testid="dialog-stub"]').text()).toContain(
+    expect(wrapper.find('.el-dialog').text()).toContain(
       '说明.txt',
     )
   })

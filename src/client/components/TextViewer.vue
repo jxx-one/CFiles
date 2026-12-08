@@ -96,23 +96,26 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="text-viewer" data-testid="text-viewer">
-    <v-progress-linear v-if="loading" indeterminate color="primary" />
+    <el-progress
+      v-if="loading"
+      class="text-viewer-loading"
+      :percentage="100"
+      :indeterminate="true"
+      :duration="3"
+      :stroke-width="6"
+      :show-text="false"
+    />
 
-    <v-alert
-      v-else-if="tooLarge"
-      type="warning"
-      variant="tonal"
-      data-testid="text-too-large"
-    >
+    <div v-else-if="tooLarge" class="alert alert--warning" data-testid="text-too-large">
       文件过大（超过 2 MiB），无法在线预览，请直接下载。
-    </v-alert>
+    </div>
 
-    <v-alert v-else-if="error" type="error" variant="tonal">
+    <div v-else-if="error" class="alert alert--danger">
       {{ error }}
-    </v-alert>
+    </div>
 
     <div v-else class="text-viewer-content">
-      <div class="text-viewer-meta text-caption text-medium-emphasis">
+      <div class="text-viewer-meta num">
         {{ lineCount }} 行
       </div>
 
@@ -145,36 +148,45 @@ onBeforeUnmount(() => {
   flex-direction: column;
 }
 
+.text-viewer-loading {
+  margin-bottom: 8px;
+}
+
 .text-viewer-content {
   flex: 1;
   min-height: 0;
+  max-height: 70vh;
   overflow: auto;
 }
 
 .text-viewer-meta {
-  padding: 4px 2px 8px;
+  padding: 4px 0 8px;
+  font-size: 12px;
+  color: var(--text-3);
 }
 
 .source-code {
   margin: 0;
   padding: 16px;
-  border-radius: 8px;
-  background: rgba(var(--v-theme-on-surface), 0.05);
-  font-family: 'JetBrains Mono', 'Fira Code', Consolas, 'Courier New', monospace;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  font-family: var(--font-mono);
   font-size: 13px;
-  line-height: 1.6;
+  line-height: 1.7;
   white-space: pre-wrap;
   word-break: break-word;
   tab-size: 2;
 }
 
 .source-only {
-  color: rgb(var(--v-theme-on-surface));
+  color: var(--text-1);
 }
 
 .markdown-body {
-  padding: 8px 4px 24px;
+  padding: 8px 0 24px;
+  font-size: 14px;
   line-height: 1.75;
+  color: var(--text-1);
   word-break: break-word;
 }
 
@@ -182,17 +194,27 @@ onBeforeUnmount(() => {
 .markdown-body :deep(h2),
 .markdown-body :deep(h3) {
   margin: 1.2em 0 0.6em;
+  color: var(--text-1);
+}
+
+.markdown-body :deep(p) {
+  margin: 0.6em 0;
+}
+
+.markdown-body :deep(a) {
+  color: var(--primary);
 }
 
 .markdown-body :deep(pre) {
   overflow: auto;
   padding: 12px;
-  border-radius: 8px;
-  background: rgba(var(--v-theme-on-surface), 0.05);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
 }
 
 .markdown-body :deep(code) {
-  font-family: 'JetBrains Mono', 'Fira Code', Consolas, 'Courier New', monospace;
+  font-family: var(--font-mono);
+  font-size: 13px;
 }
 
 .markdown-body :deep(img) {
@@ -205,16 +227,23 @@ onBeforeUnmount(() => {
 
 .markdown-body :deep(th),
 .markdown-body :deep(td) {
-  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
-  padding: 4px 10px;
+  border: 1px solid var(--border);
+  padding: 4px 12px;
 }
 
-/* Prism 语法配色（浅色/深色通用）。 */
+.markdown-body :deep(blockquote) {
+  margin: 0.6em 0;
+  padding-left: 12px;
+  border-left: 2px solid var(--border-strong);
+  color: var(--text-2);
+}
+
+/* Prism 语法配色：统一走代码 token。 */
 .source-code :deep(.token.comment),
 .source-code :deep(.token.prolog),
 .source-code :deep(.token.doctype),
 .source-code :deep(.token.cdata) {
-  color: #6a737d;
+  color: var(--text-3);
 }
 
 .source-code :deep(.token.punctuation) {
@@ -226,12 +255,12 @@ onBeforeUnmount(() => {
 .source-code :deep(.token.constant),
 .source-code :deep(.token.symbol),
 .source-code :deep(.token.deleted) {
-  color: #d73a49;
+  color: var(--danger);
 }
 
 .source-code :deep(.token.boolean),
 .source-code :deep(.token.number) {
-  color: #005cc5;
+  color: var(--info);
 }
 
 .source-code :deep(.token.selector),
@@ -240,25 +269,42 @@ onBeforeUnmount(() => {
 .source-code :deep(.token.char),
 .source-code :deep(.token.builtin),
 .source-code :deep(.token.inserted) {
-  color: #22863a;
+  color: var(--success);
 }
 
 .source-code :deep(.token.operator),
 .source-code :deep(.token.entity),
 .source-code :deep(.token.url),
 .source-code :deep(.token.variable) {
-  color: #e36209;
+  color: var(--warning);
 }
 
 .source-code :deep(.token.atrule),
 .source-code :deep(.token.attr-value),
 .source-code :deep(.token.function),
 .source-code :deep(.token.class-name) {
-  color: #6f42c1;
+  color: var(--primary);
 }
 
 .source-code :deep(.token.keyword) {
-  color: #d73a49;
+  color: var(--secondary);
   font-weight: 600;
+}
+
+.alert {
+  padding: 12px 16px;
+  border-radius: var(--radius-md);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.alert--warning {
+  background: var(--warning-weak);
+  color: var(--warning);
+}
+
+.alert--danger {
+  background: var(--danger-weak);
+  color: var(--danger);
 }
 </style>

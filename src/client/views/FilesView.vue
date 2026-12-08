@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { FileEntry } from '../../shared/types'
 import { api, ApiError } from '../api/client'
@@ -22,6 +22,7 @@ import Breadcrumb from '../components/Breadcrumb.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import EmptyState from '../components/EmptyState.vue'
 import FileList from '../components/FileList.vue'
+import Icon from '../components/ui/Icon.vue'
 import LoadingSkeleton from '../components/LoadingSkeleton.vue'
 import MoveDialog from '../components/MoveDialog.vue'
 import NewFolderDialog from '../components/NewFolderDialog.vue'
@@ -246,10 +247,7 @@ watch(
       previous.map((entry) => [entry.id, entry.status]),
     )
     for (const entry of next) {
-      if (
-        entry.status === 'done' &&
-        previousStatus.get(entry.id) !== 'done'
-      ) {
+      if (entry.status === 'done' && previousStatus.get(entry.id) !== 'done') {
         void refresh()
       }
     }
@@ -399,8 +397,7 @@ async function zipEntry(entry: FileEntry): Promise<void> {
       entries,
       (done, total) => {
         const basis = total > 0 ? total : fallbackTotal
-        zipProgress.value =
-          basis > 0 ? Math.min(100, (done / basis) * 100) : 0
+        zipProgress.value = basis > 0 ? Math.min(100, (done / basis) * 100) : 0
       },
       controller.signal,
       target,
@@ -435,9 +432,6 @@ const externalPreviewError = ref('')
 /**
  * 私有文件需要带 token 的临时直链才能被第三方预览服务读取；公开/继承公开
  * 文件直接用自然路径，不调用 token 接口。生成过程不阻塞对话框显示。
- *
- * 安全：在 token 返回前或失败后，PreviewDialog 不会退回自然路径，避免把私有
- * 文件地址泄露给 Office/draw.io/Photopea。
  */
 async function refreshExternalPreviewUrl(entry: FileEntry): Promise<void> {
   externalPreviewUrl.value = ''
@@ -511,14 +505,25 @@ function handleEditorSaved(): void {
   void refresh()
 }
 
-const snackbar = ref(false)
-const snackbarMessage = ref('')
-const snackbarColor = ref('success')
+/* -------------------------------------------------------------------------- */
+/* 页面级提示                                                                  */
+/* -------------------------------------------------------------------------- */
+
+const snackbar = reactive({
+  show: false,
+  message: '',
+  color: 'success' as 'success' | 'error' | 'info',
+})
+let snackbarTimer = 0
 
 function showSnackbar(message: string, color = 'success'): void {
-  snackbarMessage.value = message
-  snackbarColor.value = color
-  snackbar.value = true
+  snackbar.message = message
+  snackbar.color = color as 'success' | 'error' | 'info'
+  snackbar.show = true
+  window.clearTimeout(snackbarTimer)
+  snackbarTimer = window.setTimeout(() => {
+    snackbar.show = false
+  }, 2500)
 }
 
 function describeError(caught: unknown, fallback: string): string {
@@ -552,7 +557,7 @@ function routeForPath(path: string): string {
   return path === '/' ? '/files' : `/files${encodeEntryPath(path)}`
 }
 
-// 加载失败时除了页面内保留重试提示，还按设计规范用 Snackbar 再提示一次。
+// 加载失败时除了页面内保留重试提示，还按设计规范再提示一次。
 watch(error, (message) => {
   if (message) {
     showSnackbar(message, 'error')
@@ -588,7 +593,7 @@ async function copyLink(entry: FileEntry): Promise<void> {
   }
 }
 
-/** 对话框把 API 错误交回页面，由同一个 Snackbar 统一提示。 */
+/** 对话框把 API 错误交回页面，由同一个提示统一提示。 */
 function handleDialogError(message: string): void {
   showSnackbar(message, 'error')
 }
@@ -734,63 +739,61 @@ function parentOf(path: string): string {
   const index = path.lastIndexOf('/')
   return index <= 0 ? '/' : path.slice(0, index)
 }
+
+/* -------------------------------------------------------------------------- */
+/* 顶部操作菜单                                                                */
+/* -------------------------------------------------------------------------- */
+
+function handleUploadCommand(command: string): void {
+  if (command === 'files') {
+    openFilePicker()
+  } else if (command === 'folder') {
+    openFolderPicker()
+  }
+}
 </script>
 
 <template>
-  <v-container class="py-6 files-page" fluid>
-    <div
-      v-if="auth.isAdmin && dragging"
-      class="drop-overlay"
-      data-testid="drop-overlay"
-    >
-      <v-card class="pa-8 text-center" elevation="12" max-width="420">
-        <v-icon
-          icon="mdi-cloud-upload-outline"
-          size="56"
-          color="primary"
-          class="mb-3"
-        />
-        <div class="text-h6">松开以上传到当前目录</div>
-        <div class="text-caption text-medium-emphasis mt-1">
-          {{ currentPath }}
+  <div class="files-page">
+    <!-- 页面标题与面包屑 -->
+    <header class="files-head">
+      <div class="head-main">
+        <h1>文件</h1>
+        <Breadcrumb :items="breadcrumb" class="head-crumbs" />
+      </div>
+      <div class="head-side">
+        <div class="head-search">
+          <Icon icon="mdi-magnify" :size="16" class="head-search-icon" />
+          <input
+            v-model="headSearch"
+            type="search"
+            placeholder="搜索全部文件"
+            aria-label="搜索全部文件"
+            data-testid="files-head-search"
+            @keydown.enter="submitHeadSearch"
+          />
         </div>
-      </v-card>
-    </div>
-
-    <div class="files-toolbar d-flex flex-wrap align-center ga-3 mb-3">
-      <Breadcrumb :items="breadcrumb" class="files-toolbar-crumbs" />
-      <v-spacer />
-      <div class="d-flex align-center ga-1">
-        <v-text-field
-          v-model="headSearch"
-          density="compact"
-          variant="outlined"
-          hide-details
-          placeholder="搜索"
-          append-inner-icon="mdi-magnify"
-          class="files-head-search"
-          data-testid="files-head-search"
-          @keydown.enter="submitHeadSearch"
-        />
-        <v-btn
-          icon="mdi-magnify"
-          variant="text"
-          size="small"
+        <button
+          type="button"
+          class="icon-btn"
           aria-label="搜索"
           title="搜索"
           data-testid="files-head-search-button"
           @click="submitHeadSearch"
-        />
+        >
+          <Icon icon="mdi-magnify" :size="18" />
+        </button>
       </div>
-    </div>
+    </header>
 
-    <div class="d-flex flex-wrap align-center ga-2 mb-3">
+    <!-- 工具栏 -->
+    <div class="toolbar">
       <template v-if="auth.isAdmin">
         <input
           ref="fileInput"
           type="file"
           multiple
-          class="d-none"
+          class="hidden-input"
           data-testid="file-input"
           @change="handleFileSelection"
         />
@@ -799,92 +802,77 @@ function parentOf(path: string): string {
           type="file"
           webkitdirectory
           multiple
-          class="d-none"
+          class="hidden-input"
           data-testid="folder-input"
           @change="handleFileSelection"
         />
-        <v-menu>
-          <template #activator="{ props: menuProps }">
-            <v-btn
-              v-bind="menuProps"
-              prepend-icon="mdi-upload"
-              color="primary"
-              data-testid="upload-menu-button"
-            >
-              上传
-            </v-btn>
+
+        <el-dropdown trigger="click" @command="handleUploadCommand">
+          <el-button type="primary" data-testid="upload-menu-button">
+            <Icon icon="mdi-upload" :size="16" class="btn-icon" />
+            上传
+            <Icon icon="mdi-chevron-down" :size="14" class="btn-caret" />
+          </el-button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item command="files" data-testid="upload-files-option">
+                <Icon icon="mdi-file-upload-outline" :size="16" class="mi" />
+                上传文件
+              </el-dropdown-item>
+              <el-dropdown-item command="folder" data-testid="upload-folder-option">
+                <Icon icon="mdi-folder-upload-outline" :size="16" class="mi" />
+                上传文件夹
+              </el-dropdown-item>
+            </el-dropdown-menu>
           </template>
-          <v-list density="compact">
-            <v-list-item
-              prepend-icon="mdi-file-upload-outline"
-              data-testid="upload-files-option"
-              @click="openFilePicker"
-            >
-              上传文件
-            </v-list-item>
-            <v-list-item
-              prepend-icon="mdi-folder-upload-outline"
-              data-testid="upload-folder-option"
-              @click="openFolderPicker"
-            >
-              上传文件夹
-            </v-list-item>
-          </v-list>
-        </v-menu>
-        <v-btn
-          prepend-icon="mdi-folder-plus-outline"
-          variant="tonal"
-          @click="openNewFolder"
-        >
+        </el-dropdown>
+
+        <el-button @click="openNewFolder">
+          <Icon icon="mdi-folder-plus-outline" :size="16" class="btn-icon" />
           新建文件夹
-        </v-btn>
-        <v-btn
-          prepend-icon="mdi-file-plus-outline"
-          variant="tonal"
-          @click="openNewText"
-        >
-          新建文本文件
-        </v-btn>
+        </el-button>
+        <el-button @click="openNewText">
+          <Icon icon="mdi-file-plus-outline" :size="16" class="btn-icon" />
+          新建文本
+        </el-button>
       </template>
-      <v-spacer />
-      <span class="text-caption text-medium-emphasis">
+
+      <div class="spacer" />
+      <span class="total-count num">
         共 {{ total }} 项
+        <template v-if="pageCount > 1">· 第 {{ page }} / {{ pageCount }} 页</template>
       </span>
+      <button
+        type="button"
+        class="icon-btn"
+        aria-label="刷新列表"
+        title="刷新"
+        @click="refresh"
+      >
+        <Icon icon="mdi-refresh" :size="18" />
+      </button>
     </div>
 
     <ReadmePanel v-if="readme !== null" :readme="readme" />
 
-    <v-progress-linear
-      v-if="loading"
-      indeterminate
-      color="primary"
-      class="mb-3"
-      aria-label="加载中"
-    />
-
-    <v-alert
-      v-if="error"
-      type="error"
-      variant="tonal"
-      class="mb-3"
-      data-testid="files-error"
-    >
-      <div class="d-flex flex-wrap align-center ga-3">
-        <span class="flex-grow-1">{{ error }}</span>
-        <v-btn variant="flat" color="error" size="small" @click="refresh">
-          重试
-        </v-btn>
-      </div>
-    </v-alert>
+    <div v-if="error" class="error-bar" data-testid="files-error">
+      <Icon icon="mdi-alert-circle-outline" :size="18" />
+      <span class="error-text">{{ error }}</span>
+      <el-button size="small" @click="refresh">重试</el-button>
+    </div>
 
     <LoadingSkeleton v-else-if="loading && items.length === 0" :rows="6" />
 
     <EmptyState
       v-else-if="items.length === 0"
       title="文件夹为空"
-      description="这里还没有文件或文件夹。"
+      description="还没有文件或文件夹。管理员可以拖拽文件到这里上传。"
       icon="mdi-folder-open-outline"
-    />
+    >
+      <el-button v-if="auth.isAdmin" type="primary" @click="openFilePicker">
+        上传文件
+      </el-button>
+    </EmptyState>
 
     <FileList
       v-else
@@ -907,15 +895,18 @@ function parentOf(path: string): string {
       @edit-text="openTextEditor"
     />
 
-    <div v-if="total > pageSize" class="d-flex justify-center mt-4">
-      <v-pagination
-        v-model="page"
-        :length="pageCount"
-        :total-visible="7"
+    <div v-if="total > pageSize" class="pager">
+      <el-pagination
+        v-model:current-page="page"
+        background
+        layout="prev, pager, next, total"
+        :page-size="pageSize"
+        :total="total"
         aria-label="分页"
       />
     </div>
 
+    <!-- 对话框 -->
     <NewFolderDialog
       v-model="newEntryOpen"
       :parent-path="currentPath"
@@ -977,92 +968,268 @@ function parentOf(path: string): string {
       @confirm="confirmDelete"
     />
 
-    <v-snackbar
-      :model-value="zipping"
-      :timeout="-1"
-      location="bottom"
-      color="primary"
-      data-testid="zip-progress"
-    >
-      <div style="min-width: 260px">
-        <div class="d-flex align-center ga-2">
-          <span class="text-body-2 flex-grow-1">{{ zipLabel }}</span>
-          <v-btn
-            variant="text"
-            size="small"
-            color="white"
-            data-testid="zip-cancel"
-            @click="cancelZip"
-          >
+    <!-- 打包进度：固定在底部中间，可取消 -->
+    <Teleport to="body">
+      <div v-if="zipping" class="zip-toast" data-testid="zip-progress">
+        <div class="zip-head">
+          <span class="zip-label">{{ zipLabel }}</span>
+          <button type="button" class="text-btn" data-testid="zip-cancel" @click="cancelZip">
             取消
-          </v-btn>
+          </button>
         </div>
-        <v-progress-linear
-          :model-value="zipProgress"
-          height="6"
-          color="white"
-          rounded
-          class="mt-2"
-        />
+        <div class="bar">
+          <span class="bar-fill" :style="{ width: `${zipProgress}%` }" />
+        </div>
       </div>
-    </v-snackbar>
+    </Teleport>
 
-    <v-snackbar v-model="snackbar" :color="snackbarColor" :timeout="2500">
-      {{ snackbarMessage }}
-    </v-snackbar>
-
-    <div v-if="auth.isAdmin && panelVisible" class="upload-panel-float">
-      <UploadPanel
-        @close="uploadPanelOpen = false"
-        @error="handleDialogError"
-      />
+    <!-- 拖拽遮罩 -->
+    <div v-if="auth.isAdmin && dragging" class="drop-overlay" data-testid="drop-overlay">
+      <div class="drop-card">
+        <Icon icon="mdi-cloud-upload-outline" :size="48" class="drop-icon" />
+        <div class="drop-title">松开以上传到当前目录</div>
+        <div class="drop-path">{{ currentPath }}</div>
+      </div>
     </div>
-    <v-btn
+
+    <!-- 上传面板 -->
+    <div v-if="auth.isAdmin && panelVisible" class="upload-panel-float">
+      <UploadPanel @close="uploadPanelOpen = false" @error="handleDialogError" />
+    </div>
+    <button
       v-else-if="auth.isAdmin && showUploadToggle"
+      type="button"
       class="upload-toggle-float"
-      color="primary"
-      elevation="6"
       data-testid="upload-toggle"
       @click="openUploadPanel"
     >
-      <v-icon start>
-        {{
-          uploadStore.resumable.length > 0
-            ? 'mdi-history'
-            : 'mdi-cloud-upload-outline'
-        }}
-      </v-icon>
+      <Icon
+        :icon="uploadStore.resumable.length > 0 ? 'mdi-history' : 'mdi-cloud-upload-outline'"
+        :size="16"
+      />
       {{ uploadToggleLabel }}
-    </v-btn>
-  </v-container>
+    </button>
+
+    <!-- 全局提示：挂到 body，避免被内容区的 overflow 裁掉 -->
+    <Teleport to="body">
+      <div
+        v-if="snackbar.show"
+        class="snackbar"
+        :class="`snackbar--${snackbar.color}`"
+        role="status"
+        data-testid="snackbar"
+      >
+        {{ snackbar.message }}
+      </div>
+    </Teleport>
+  </div>
 </template>
 
 <style scoped>
-/* 内容区居中，保留 v-container 的纵向间距。 */
 .files-page {
-  max-width: 1120px;
-  margin-inline: auto;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding-bottom: 56px;
 }
 
-.files-toolbar-crumbs {
-  min-width: 0;
+/* 页面标题 */
+.files-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
 }
 
-.files-head-search {
+.head-main h1 {
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+.head-crumbs {
+  margin-top: 6px;
+}
+
+.head-side {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.head-search {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
   width: 240px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--bg-card);
 }
 
-@media (max-width: 599px) {
-  .files-toolbar {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .files-head-search {
-    width: 100%;
-  }
+.head-search:focus-within {
+  border-color: var(--primary);
 }
 
+.head-search-icon {
+  color: var(--text-3);
+}
+
+.head-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font-family: inherit;
+  font-size: 13px;
+  color: var(--text-1);
+}
+
+/* 工具栏 */
+.toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.btn-icon {
+  margin-right: 4px;
+}
+
+.btn-caret {
+  margin-left: 4px;
+}
+
+.mi {
+  margin-right: 8px;
+  color: var(--text-3);
+}
+
+.spacer {
+  flex: 1;
+}
+
+.total-count {
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.hidden-input {
+  display: none;
+}
+
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--bg-card);
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.icon-btn:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.pager {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+
+/* 错误条 */
+.error-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 12px 16px;
+  border-radius: var(--radius-md);
+  background: var(--danger-weak);
+  color: var(--danger);
+  font-size: 13px;
+}
+
+.error-text {
+  flex: 1;
+}
+
+/* 打包进度 */
+.zip-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  z-index: 2200;
+  width: min(360px, calc(100vw - 32px));
+  padding: 12px 16px;
+  transform: translateX(-50%);
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-3);
+}
+
+.zip-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.zip-label {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--text-1);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.text-btn {
+  flex: none;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-3);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.text-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-1);
+}
+
+.bar {
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+  overflow: hidden;
+}
+
+.bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--grad-primary);
+  transition: width 0.2s ease;
+}
+
+/* 拖拽遮罩 */
 .drop-overlay {
   position: fixed;
   inset: 0;
@@ -1071,18 +1238,47 @@ function parentOf(path: string): string {
   align-items: center;
   justify-content: center;
   padding: 24px;
-  background: rgba(0, 0, 0, 0.45);
+  background: color-mix(in srgb, var(--text-1) 45%, transparent);
+  backdrop-filter: blur(2px);
   pointer-events: none;
 }
 
+.drop-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  max-width: 420px;
+  padding: 32px 40px;
+  background: var(--bg-card);
+  border: 2px dashed var(--primary);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-3);
+}
+
+.drop-icon {
+  color: var(--primary);
+}
+
+.drop-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+.drop-path {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+/* 上传面板浮动 */
 .upload-panel-float {
   position: fixed;
   right: 24px;
   bottom: 24px;
   z-index: 2200;
-  width: min(440px, calc(100vw - 32px));
-  max-height: 70vh;
-  overflow-y: auto;
+  width: min(420px, calc(100vw - 32px));
 }
 
 .upload-toggle-float {
@@ -1090,5 +1286,69 @@ function parentOf(path: string): string {
   right: 24px;
   bottom: 24px;
   z-index: 2200;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--grad-primary);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  box-shadow: var(--shadow-2);
+}
+
+/* 提示条 */
+.snackbar {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  z-index: 2300;
+  padding: 10px 18px;
+  transform: translateX(-50%);
+  border-radius: var(--radius-md);
+  font-size: 13px;
+  box-shadow: var(--shadow-2);
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  color: var(--text-1);
+}
+
+.snackbar--success {
+  border-color: var(--success);
+  color: var(--success);
+}
+
+.snackbar--error {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.snackbar--info {
+  border-color: var(--info);
+  color: var(--info);
+}
+
+.snackbar--warning {
+  border-color: var(--warning);
+  color: var(--warning);
+}
+
+@media (max-width: 767px) {
+  .files-head {
+    flex-direction: column;
+  }
+
+  .head-side {
+    width: 100%;
+  }
+
+  .head-search {
+    flex: 1;
+    width: auto;
+  }
 }
 </style>

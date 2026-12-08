@@ -2,19 +2,12 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory } from 'vue-router'
-import { createVuetify } from 'vuetify'
-import * as components from 'vuetify/components'
-import * as directives from 'vuetify/directives'
 import { createAppRouter } from '../../src/client/router'
 import { useAuthStore } from '../../src/client/stores/auth'
-import AdminLayout from '../../src/client/layouts/AdminLayout.vue'
+import AppShell from '../../src/client/layouts/AppShell.vue'
 import GuestLayout from '../../src/client/layouts/GuestLayout.vue'
 import LoginView from '../../src/client/views/LoginView.vue'
-import { THEME_STORAGE_KEY } from '../../src/client/theme'
-
-function createTestVuetify() {
-  return createVuetify({ components, directives })
-}
+import { THEME_STORAGE_KEY, setThemeMode } from '../../src/client/theme'
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -46,6 +39,24 @@ async function settle(): Promise<void> {
   await flushPromises()
   await new Promise((resolve) => setTimeout(resolve, 0))
   await flushPromises()
+}
+
+/**
+ * 视图是路由懒加载的，动态 import 会比一个宏任务更慢。
+ * 这里轮询到目标路径出现为止，避免靠固定次数 flush 造成的偶发失败。
+ */
+async function waitForPath(
+  router: { currentRoute: { value: { path: string } } },
+  expected: string,
+  timeoutMs = 2000,
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    await settle()
+    if (router.currentRoute.value.path === expected) {
+      return
+    }
+  }
 }
 
 beforeEach(() => {
@@ -107,13 +118,13 @@ describe('LoginView', () => {
     await router.isReady()
 
     const wrapper = mount(LoginView, {
-      global: { plugins: [createTestVuetify(), pinia, router] },
+      global: { plugins: [pinia, router] },
     })
 
     await wrapper.find('input[autocomplete="username"]').setValue('admin')
-    await wrapper.find('input[type="password"]').setValue('secret-password')
+    await wrapper.find('input[autocomplete="current-password"]').setValue('secret-password')
     await wrapper.find('form').trigger('submit')
-    await flushPromises()
+    await waitForPath(router, '/')
 
     const loginCall = fetchMock.mock.calls.find(
       ([input]) => String(input) === '/api/auth/login',
@@ -140,7 +151,7 @@ describe('LoginView', () => {
     await router.isReady()
 
     const wrapper = mount(LoginView, {
-      global: { plugins: [createTestVuetify(), pinia, router] },
+      global: { plugins: [pinia, router] },
     })
 
     await wrapper.find('form').trigger('submit')
@@ -152,7 +163,7 @@ describe('LoginView', () => {
 })
 
 describe('layouts', () => {
-  it('AdminLayout renders all six navigation labels', async () => {
+  it('AppShell renders the navigation groups, theme toggle and user menu', async () => {
     const pinia = createPinia()
     const auth = useAuthStore(pinia)
     auth.isAdmin = true
@@ -160,18 +171,16 @@ describe('layouts', () => {
     await router.push('/settings')
     await router.isReady()
 
-    const wrapper = mount(
-      {
-        components: { AdminLayout },
-        template: '<v-app><AdminLayout /></v-app>',
-      },
-      { global: { plugins: [createTestVuetify(), pinia, router] } },
-    )
+    const wrapper = mount(AppShell, {
+      slots: { default: '<div>content</div>' },
+      global: { plugins: [pinia, router] },
+    })
     await flushPromises()
 
     for (const label of [
-      '概览',
+      '总览',
       '文件',
+      '搜索',
       '公开目录',
       '站点设置',
       'WebDAV',
@@ -182,49 +191,122 @@ describe('layouts', () => {
     expect(wrapper.find('[data-testid="theme-toggle"]').exists()).toBe(true)
   })
 
-  it('GuestLayout theme toggle switches the theme and persists the choice', async () => {
-    const pinia = createPinia()
-    const router = createAppRouter(pinia, createMemoryHistory())
-    await router.push('/')
-    await router.isReady()
-    const vuetify = createTestVuetify()
+  it('AppShell theme toggle cycles light → dark → auto and persists', async () => {
+    setThemeMode('light')
+    localStorage.removeItem(THEME_STORAGE_KEY)
 
-    const wrapper = mount(
-      {
-        components: { GuestLayout },
-        template: '<v-app><GuestLayout><div>content</div></GuestLayout></v-app>',
-      },
-      { global: { plugins: [vuetify, pinia, router] } },
-    )
-    await flushPromises()
-
-    expect(wrapper.find('[data-testid="theme-toggle"]').exists()).toBe(true)
-    await wrapper.get('[data-testid="theme-toggle"]').trigger('click')
-
-    expect(vuetify.theme.global.name.value).toBe('dark')
-    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('dark')
-  })
-
-  it('AdminLayout searches from the app bar with a trimmed query', async () => {
     const pinia = createPinia()
     useAuthStore(pinia).isAdmin = true
     const router = createAppRouter(pinia, createMemoryHistory())
     await router.push('/')
     await router.isReady()
 
-    const wrapper = mount(
-      {
-        components: { AdminLayout },
-        template: '<v-app><AdminLayout /></v-app>',
-      },
-      { global: { plugins: [createTestVuetify(), pinia, router] } },
-    )
+    const wrapper = mount(AppShell, {
+      slots: { default: '<div>content</div>' },
+      global: { plugins: [pinia, router] },
+    })
+    await flushPromises()
+
+    const toggle = wrapper.get('[data-testid="theme-toggle"]')
+    await toggle.trigger('click')
+
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('dark')
+    expect(document.documentElement.dataset.theme).toBe('dark')
+
+    await toggle.trigger('click')
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('auto')
+
+    await toggle.trigger('click')
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('light')
+  })
+
+  it('AppShell opens and closes the mobile navigation drawer', async () => {
+    const pinia = createPinia()
+    useAuthStore(pinia).isAdmin = true
+    const router = createAppRouter(pinia, createMemoryHistory())
+    await router.push('/')
+    await router.isReady()
+
+    const wrapper = mount(AppShell, {
+      slots: { default: '<div>content</div>' },
+      global: { plugins: [pinia, router] },
+    })
+    await flushPromises()
+
+    // 窄屏没有常驻侧栏，必须有一个能打开导航的按钮（get 找不到会直接抛错）。
+    const toggle = wrapper.get('[data-testid="nav-toggle"]')
+    expect(wrapper.find('.sidebar').classes()).not.toContain('is-mobile-open')
+
+    await toggle.trigger('click')
+    expect(wrapper.find('.sidebar').classes()).toContain('is-mobile-open')
+    expect(wrapper.find('[data-testid="nav-backdrop"]').exists()).toBe(true)
+
+    // 点遮罩收起抽屉。
+    await wrapper.get('[data-testid="nav-backdrop"]').trigger('click')
+    expect(wrapper.find('.sidebar').classes()).not.toContain('is-mobile-open')
+  })
+
+  it('AppShell closes the mobile drawer after navigating', async () => {
+    const pinia = createPinia()
+    useAuthStore(pinia).isAdmin = true
+    const router = createAppRouter(pinia, createMemoryHistory())
+    await router.push('/')
+    await router.isReady()
+
+    const wrapper = mount(AppShell, {
+      slots: { default: '<div>content</div>' },
+      global: { plugins: [pinia, router] },
+    })
+    await flushPromises()
+
+    await wrapper.get('[data-testid="nav-toggle"]').trigger('click')
+    expect(wrapper.find('.sidebar').classes()).toContain('is-mobile-open')
+
+    await router.push('/files')
+    await waitForPath(router, '/files')
+
+    expect(wrapper.find('.sidebar').classes()).not.toContain('is-mobile-open')
+  })
+
+  it('GuestLayout theme toggle switches the theme and persists the choice', async () => {
+    setThemeMode('light')
+    localStorage.removeItem(THEME_STORAGE_KEY)
+
+    const pinia = createPinia()
+    const router = createAppRouter(pinia, createMemoryHistory())
+    await router.push('/')
+    await router.isReady()
+
+    const wrapper = mount(GuestLayout, {
+      slots: { default: '<div>content</div>' },
+      global: { plugins: [pinia, router] },
+    })
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="theme-toggle"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="theme-toggle"]').trigger('click')
+
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('dark')
+    expect(document.documentElement.dataset.theme).toBe('dark')
+  })
+
+  it('AppShell searches from the app bar with a trimmed query', async () => {
+    const pinia = createPinia()
+    useAuthStore(pinia).isAdmin = true
+    const router = createAppRouter(pinia, createMemoryHistory())
+    await router.push('/')
+    await router.isReady()
+
+    const wrapper = mount(AppShell, {
+      slots: { default: '<div>content</div>' },
+      global: { plugins: [pinia, router] },
+    })
     await flushPromises()
 
     const input = wrapper.get('[data-testid="admin-search"] input')
     await input.setValue('  合同  ')
     await input.trigger('keydown.enter')
-    await settle()
+    await waitForPath(router, '/search')
 
     expect(router.currentRoute.value.path).toBe('/search')
     expect(router.currentRoute.value.query.q).toBe('合同')
@@ -236,19 +318,16 @@ describe('layouts', () => {
     await router.push('/')
     await router.isReady()
 
-    const wrapper = mount(
-      {
-        components: { GuestLayout },
-        template: '<v-app><GuestLayout><div>content</div></GuestLayout></v-app>',
-      },
-      { global: { plugins: [createTestVuetify(), pinia, router] } },
-    )
+    const wrapper = mount(GuestLayout, {
+      slots: { default: '<div>content</div>' },
+      global: { plugins: [pinia, router] },
+    })
     await flushPromises()
 
-    const input = wrapper.get('[data-testid="guest-search"] input')
+    const input = wrapper.get('[data-testid="guest-search"]')
     await input.setValue('公开资料')
     await wrapper.get('[data-testid="guest-search-button"]').trigger('click')
-    await settle()
+    await waitForPath(router, '/search')
 
     expect(router.currentRoute.value.path).toBe('/search')
     expect(router.currentRoute.value.query.q).toBe('公开资料')
@@ -268,13 +347,10 @@ describe('layouts', () => {
     await router.push('/')
     await router.isReady()
 
-    const wrapper = mount(
-      {
-        components: { GuestLayout },
-        template: '<v-app><GuestLayout><div>content</div></GuestLayout></v-app>',
-      },
-      { global: { plugins: [createTestVuetify(), pinia, router] } },
-    )
+    const wrapper = mount(GuestLayout, {
+      slots: { default: '<div>content</div>' },
+      global: { plugins: [pinia, router] },
+    })
     await flushPromises()
 
     expect(wrapper.text()).toContain('CFiles')

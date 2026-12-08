@@ -5,6 +5,7 @@ import { formatBytes, formatDate } from '../lib/format'
 import { isPreviewable } from '../lib/preview'
 import FileActions from './FileActions.vue'
 import FileIcon from './FileIcon.vue'
+import Icon from './ui/Icon.vue'
 import PublicBadge from './PublicBadge.vue'
 
 const props = defineProps<{
@@ -62,67 +63,30 @@ function canPreview(entry: FileEntry): boolean {
 </script>
 
 <template>
-  <div class="file-list cfiles-glass-filelist" data-testid="file-list">
+  <div class="file-list" data-testid="file-list">
     <div class="file-list-header" role="row">
       <div
+        v-for="column in [
+          { key: 'name', label: '名称' },
+          { key: 'updatedAt', label: '修改日期' },
+          { key: 'size', label: '大小' },
+        ]"
+        :key="column.key"
         class="file-list-header-cell"
         role="columnheader"
-        data-column="name"
-        :aria-sort="ariaSort('name')"
+        :data-column="column.key"
+        :aria-sort="ariaSort(column.key as FileSort)"
       >
         <button
           type="button"
           class="sort-button"
-          @click="emit('sort-change', 'name')"
+          @click="emit('sort-change', column.key as FileSort)"
         >
-          名称
-          <v-icon
-            :icon="sortIcon('name')"
-            size="14"
-            :class="props.sort === 'name' ? 'sort-icon-active' : 'sort-icon'"
-            aria-hidden="true"
-          />
-        </button>
-      </div>
-
-      <div
-        class="file-list-header-cell"
-        role="columnheader"
-        data-column="updatedAt"
-        :aria-sort="ariaSort('updatedAt')"
-      >
-        <button
-          type="button"
-          class="sort-button"
-          @click="emit('sort-change', 'updatedAt')"
-        >
-          修改日期
-          <v-icon
-            :icon="sortIcon('updatedAt')"
-            size="14"
-            :class="props.sort === 'updatedAt' ? 'sort-icon-active' : 'sort-icon'"
-            aria-hidden="true"
-          />
-        </button>
-      </div>
-
-      <div
-        class="file-list-header-cell"
-        role="columnheader"
-        data-column="size"
-        :aria-sort="ariaSort('size')"
-      >
-        <button
-          type="button"
-          class="sort-button"
-          @click="emit('sort-change', 'size')"
-        >
-          大小
-          <v-icon
-            :icon="sortIcon('size')"
-            size="14"
-            :class="props.sort === 'size' ? 'sort-icon-active' : 'sort-icon'"
-            aria-hidden="true"
+          {{ column.label }}
+          <Icon
+            :icon="sortIcon(column.key as FileSort)"
+            :size="14"
+            :class="props.sort === column.key ? 'sort-icon-active' : 'sort-icon'"
           />
         </button>
       </div>
@@ -152,13 +116,13 @@ function canPreview(entry: FileEntry): boolean {
         @keydown.enter.prevent="open(entry)"
         @keydown.space.prevent="open(entry)"
       >
-        <FileIcon :entry="entry" size="22" />
+        <FileIcon :entry="entry" :size="22" />
         <div class="file-name-text">
-          <div class="d-flex align-center ga-2">
-            <span class="text-body-2 text-truncate">{{ entry.name }}</span>
+          <div class="file-name-line">
+            <span class="file-name-label">{{ entry.name }}</span>
             <PublicBadge :entry="entry" />
           </div>
-          <div class="file-mobile-meta text-caption text-medium-emphasis">
+          <div class="file-mobile-meta num">
             <template v-if="entry.kind === 'file'">
               {{ formatBytes(entry.size) }} ·
             </template>
@@ -167,48 +131,46 @@ function canPreview(entry: FileEntry): boolean {
         </div>
       </div>
 
-      <div class="file-date text-caption text-medium-emphasis">
-        {{ formatDate(entry.updatedAt) }}
-      </div>
+      <div class="file-date num">{{ formatDate(entry.updatedAt) }}</div>
 
-      <div class="file-size text-caption text-medium-emphasis">
+      <div class="file-size num">
         {{ entry.kind === 'folder' ? '—' : formatBytes(entry.size) }}
       </div>
 
       <div class="file-actions" @click.stop>
-        <v-btn
+        <button
           v-if="entry.kind === 'file' && canPreview(entry)"
-          icon="mdi-eye-outline"
-          variant="text"
-          density="compact"
-          class="file-quick-action"
+          type="button"
+          class="quick-action"
           data-testid="quick-preview"
           :aria-label="`预览 ${entry.name}`"
           :title="`预览 ${entry.name}`"
           @click="emit('preview', entry)"
-        />
-        <v-btn
+        >
+          <Icon icon="mdi-eye-outline" :size="17" />
+        </button>
+        <button
           v-if="entry.kind === 'file'"
-          icon="mdi-download"
-          variant="text"
-          density="compact"
-          class="file-quick-action"
+          type="button"
+          class="quick-action"
           data-testid="quick-download"
           :aria-label="`下载 ${entry.name}`"
           :title="`下载 ${entry.name}`"
           @click="emit('download', entry)"
-        />
-        <v-btn
+        >
+          <Icon icon="mdi-download" :size="17" />
+        </button>
+        <button
           v-if="entry.kind === 'folder'"
-          icon="mdi-folder-zip-outline"
-          variant="text"
-          density="compact"
-          class="file-quick-action"
+          type="button"
+          class="quick-action"
           data-testid="quick-zip"
           :aria-label="`打包下载 ${entry.name}`"
           :title="`打包下载 ${entry.name}`"
           @click="emit('zip', entry)"
-        />
+        >
+          <Icon icon="mdi-folder-zip-outline" :size="17" />
+        </button>
         <FileActions
           :entry="entry"
           :is-admin="props.isAdmin"
@@ -231,8 +193,11 @@ function canPreview(entry: FileEntry): boolean {
 
 <style scoped>
 .file-list {
-  border-radius: 12px;
   overflow: hidden;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-1);
 }
 
 .file-list-header,
@@ -241,16 +206,15 @@ function canPreview(entry: FileEntry): boolean {
   grid-template-columns: minmax(0, 1fr) 170px 100px 110px;
   align-items: center;
   gap: 12px;
-  padding: 6px 16px;
+  padding: 0 16px;
 }
 
 .file-list-header {
-  border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
-  font-size: 0.75rem;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
+  height: 40px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-subtle);
+  font-size: 13px;
+  color: var(--text-2);
 }
 
 .file-list-header-cell {
@@ -267,24 +231,23 @@ function canPreview(entry: FileEntry): boolean {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 0;
+  padding: 2px 4px;
+  margin-left: -4px;
   border: 0;
+  border-radius: 4px;
   background: none;
   font: inherit;
-  letter-spacing: inherit;
-  text-transform: inherit;
   color: inherit;
   cursor: pointer;
-  border-radius: 4px;
 }
 
 .sort-button:hover {
-  color: rgb(var(--v-theme-primary));
+  color: var(--primary);
 }
 
 .sort-button:focus-visible {
-  outline: 2px solid rgb(var(--v-theme-primary));
-  outline-offset: 2px;
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
 }
 
 .sort-icon {
@@ -293,11 +256,14 @@ function canPreview(entry: FileEntry): boolean {
 
 .sort-icon-active {
   opacity: 1;
+  color: var(--primary);
 }
 
 .file-row {
-  border-bottom: 1px solid rgba(var(--v-border-color), 0.45);
+  min-height: 48px;
+  border-bottom: 1px solid var(--border);
   cursor: pointer;
+  transition: background-color 0.12s ease;
 }
 
 .file-row:last-child {
@@ -305,21 +271,20 @@ function canPreview(entry: FileEntry): boolean {
 }
 
 .file-row:hover {
-  background-color: rgba(var(--v-theme-on-surface), 0.04);
+  background: var(--bg-hover);
 }
 
 .file-name {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   min-width: 0;
-  cursor: pointer;
-  border-radius: 8px;
-  padding: 6px 4px;
+  padding: 4px 0;
+  border-radius: 6px;
 }
 
 .file-name:focus-visible {
-  outline: 2px solid rgb(var(--v-theme-primary));
+  outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
 
@@ -328,8 +293,37 @@ function canPreview(entry: FileEntry): boolean {
   flex: 1;
 }
 
+.file-name-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.file-name-label {
+  font-size: 14px;
+  color: var(--text-1);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.file-date,
+.file-size {
+  font-size: 13px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.file-size {
+  text-align: right;
+}
+
 .file-mobile-meta {
   display: none;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--text-3);
 }
 
 .file-actions {
@@ -337,6 +331,30 @@ function canPreview(entry: FileEntry): boolean {
   justify-content: flex-end;
   align-items: center;
   gap: 2px;
+}
+
+.quick-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+}
+
+.quick-action:hover {
+  background: var(--bg-subtle);
+  color: var(--primary);
+}
+
+.quick-action:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
 }
 
 /* 移动端单列：隐藏表头和独立的大小/日期列，把元信息放到名称下方。 */
@@ -360,7 +378,7 @@ function canPreview(entry: FileEntry): boolean {
   }
 
   /* 窄屏操作列只保留 ⋮ 菜单，避免图标挤占文件名。 */
-  .file-quick-action {
+  .quick-action {
     display: none;
   }
 }

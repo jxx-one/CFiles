@@ -4,6 +4,7 @@ import type { FileEntry } from '../../shared/types'
 import { api, ApiError } from '../api/client'
 import { encodeEntryPath } from '../lib/path'
 import { formatDate } from '../lib/format'
+import Icon from './ui/Icon.vue'
 
 const props = defineProps<{
   modelValue: boolean
@@ -113,131 +114,180 @@ function copyAdminFolderLink(): void {
 </script>
 
 <template>
-  <v-dialog
+  <el-dialog
     :model-value="props.modelValue"
-    max-width="560"
-    :persistent="generating"
+    :title="`分享 · ${props.entry.name}`"
+    width="560px"
+    :close-on-click-modal="!generating"
+    align-center
+    data-testid="share-dialog"
     @update:model-value="update"
   >
-    <v-card data-testid="share-dialog">
-      <v-card-title class="text-body-1 font-weight-bold">
-        分享 · {{ props.entry.name }}
-      </v-card-title>
-
-      <v-card-text>
-        <template v-if="publiclyReadable">
-          <div class="text-caption text-medium-emphasis mb-1">公开链接</div>
-          <div class="share-link-row">
-            <code class="share-link" data-testid="natural-link">
-              {{ naturalLink }}
-            </code>
-            <v-btn
-              icon="mdi-content-copy"
-              variant="text"
-              density="compact"
-              aria-label="复制公开链接"
-              data-testid="copy-natural"
-              @click="copyText(naturalLink)"
-            />
-          </div>
-        </template>
-
-        <template v-else-if="isPrivateFolder">
-          <div class="text-caption text-warning mb-1">
-            管理员链接（游客不可访问）
-          </div>
-          <div class="share-link-row">
-            <code class="share-link" data-testid="natural-link">
-              {{ naturalLink }}
-            </code>
-            <v-btn
-              icon="mdi-content-copy"
-              variant="text"
-              density="compact"
-              aria-label="复制管理员链接"
-              data-testid="copy-natural"
-              @click="copyAdminFolderLink"
-            />
-          </div>
-          <div class="text-caption text-medium-emphasis mt-2">
-            文件夹无法生成临时 token；如需分享，请先将其设为公开。
-          </div>
-        </template>
-
-        <template v-if="canGenerateToken">
-          <div class="text-caption text-medium-emphasis mb-1">
-            临时下载链接（带 token，可分享给访客）
-          </div>
-
-          <div v-if="tokenUrl" class="mb-2">
-            <div class="share-link-row">
-              <code class="share-link" data-testid="token-link">
-                {{ tokenUrl }}
-              </code>
-              <v-btn
-                icon="mdi-content-copy"
-                variant="text"
-                density="compact"
-                aria-label="复制临时链接"
-                data-testid="copy-token"
-                @click="copyText(tokenUrl)"
-              />
-            </div>
-            <div
-              v-if="expiresAt !== null"
-              class="text-caption text-medium-emphasis mt-1"
-              data-testid="token-expiry"
-            >
-              有效期至 {{ formatDate(expiresAt) }}
-            </div>
-          </div>
-
-          <v-btn
-            color="primary"
-            variant="tonal"
-            prepend-icon="mdi-link-variant"
-            :loading="generating"
-            data-testid="generate-token"
-            @click="generateToken"
-          >
-            生成临时链接
-          </v-btn>
-        </template>
-
-        <v-alert
-          v-if="message"
-          :type="messageType"
-          variant="tonal"
-          density="compact"
-          class="mt-3"
-          data-testid="share-message"
+    <template v-if="publiclyReadable">
+      <div class="field-label">公开链接</div>
+      <div class="share-link-row">
+        <code class="share-link" data-testid="natural-link">
+          {{ naturalLink }}
+        </code>
+        <button
+          type="button"
+          class="copy-btn"
+          aria-label="复制公开链接"
+          data-testid="copy-natural"
+          @click="copyText(naturalLink)"
         >
-          {{ message }}
-        </v-alert>
-      </v-card-text>
+          <Icon icon="mdi-content-copy" :size="16" />
+        </button>
+      </div>
+    </template>
 
-      <v-card-actions>
-        <v-spacer />
-        <v-btn variant="text" @click="update(false)">关闭</v-btn>
-      </v-card-actions>
-    </v-card>
-  </v-dialog>
+    <template v-else-if="isPrivateFolder">
+      <div class="field-label is-warning">管理员链接（游客不可访问）</div>
+      <div class="share-link-row">
+        <code class="share-link" data-testid="natural-link">
+          {{ naturalLink }}
+        </code>
+        <button
+          type="button"
+          class="copy-btn"
+          aria-label="复制管理员链接"
+          data-testid="copy-natural"
+          @click="copyAdminFolderLink"
+        >
+          <Icon icon="mdi-content-copy" :size="16" />
+        </button>
+      </div>
+      <p class="hint">
+        文件夹无法生成临时 token；如需分享，请先将其设为公开。
+      </p>
+    </template>
+
+    <template v-if="canGenerateToken">
+      <div class="field-label">临时下载链接（带 token，可分享给访客）</div>
+
+      <div v-if="tokenUrl" class="token-block">
+        <div class="share-link-row">
+          <code class="share-link" data-testid="token-link">
+            {{ tokenUrl }}
+          </code>
+          <button
+            type="button"
+            class="copy-btn"
+            aria-label="复制临时链接"
+            data-testid="copy-token"
+            @click="copyText(tokenUrl)"
+          >
+            <Icon icon="mdi-content-copy" :size="16" />
+          </button>
+        </div>
+        <div
+          v-if="expiresAt !== null"
+          class="hint num"
+          data-testid="token-expiry"
+        >
+          有效期至 {{ formatDate(expiresAt) }}
+        </div>
+      </div>
+
+      <el-button
+        type="primary"
+        plain
+        :loading="generating"
+        data-testid="generate-token"
+        @click="generateToken"
+      >
+        生成临时链接
+      </el-button>
+    </template>
+
+    <div
+      v-if="message"
+      class="message"
+      :class="messageType === 'warning' ? 'is-warning' : 'is-success'"
+      data-testid="share-message"
+    >
+      {{ message }}
+    </div>
+
+    <template #footer>
+      <el-button @click="update(false)">关闭</el-button>
+    </template>
+  </el-dialog>
 </template>
 
 <style scoped>
+.field-label {
+  margin-bottom: 6px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.field-label.is-warning {
+  color: var(--warning);
+}
+
 .share-link-row {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 10px;
-  border-radius: 8px;
-  background: rgba(var(--v-theme-on-surface), 0.05);
+  padding: 6px 8px 6px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
 }
 
 .share-link {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
-  font-size: 0.85rem;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-1);
+}
+
+.copy-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.copy-btn:hover {
+  background: var(--bg-hover);
+  color: var(--primary);
+}
+
+.hint {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.token-block {
+  margin-bottom: 12px;
+}
+
+.message {
+  margin-top: 12px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+}
+
+.message.is-success {
+  background: var(--success-weak);
+  color: var(--success);
+}
+
+.message.is-warning {
+  background: var(--warning-weak);
+  color: var(--warning);
 }
 </style>

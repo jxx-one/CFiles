@@ -1,6 +1,6 @@
 # CFiles
 
-CFiles 是一个部署在 Cloudflare Workers 上的轻量级网盘：Hono 后端 + Vue 3 / Vuetify 前端 + R2 文件存储 + D1 元数据。前端页面、后端 API、文件直链和 WebDAV 都由同一个 Worker 提供，目标是在 **Cloudflare Free 套餐**内完整可用。
+CFiles 是一个部署在 Cloudflare Workers 上的轻量级网盘：Hono 后端 + Vue 3 / Element Plus 前端 + R2 文件存储 + D1 元数据。前端页面、后端 API、文件直链和 WebDAV 都由同一个 Worker 提供，目标是在 **Cloudflare Free 套餐**内完整可用。
 
 ## 文档导航
 
@@ -279,6 +279,25 @@ npm run dev
 - **WebDAV 单文件上限 100MB**，这是 Worker 请求体限制，不是 WebDAV 协议限制。
 - 单文件最大 10GB，但受 R2 总存储 10GB 限制，实际可用空间要减去其他文件占用。
 - 免费额度可能调整，部署前请查看 [Cloudflare Workers 定价](https://developers.cloudflare.com/workers/platform/pricing/)、[R2 定价](https://developers.cloudflare.com/r2/pricing/) 和 [D1 定价](https://developers.cloudflare.com/d1/platform/pricing/)。
+
+### 8.1 为免费额度做的设计取舍
+
+免费套餐真正卡住的不是前端体积，而是 **Worker 的 10ms CPU** 和 **100MB 请求体**，项目里对应的处理是固定的：
+
+| 约束 | 项目里的做法 | 代码位置 |
+|---|---|---|
+| CPU 只有 10ms | 文件夹打包 zip **全部在浏览器端**用 `fflate` 流式完成，Worker 只发文件 | `src/client/lib/zip.ts` |
+| CPU 只有 10ms | 目录列表只做一次分页查询，不在服务端做递归统计 | `src/worker/files/listing.ts` |
+| 请求体 100MB | 网页端大文件走 R2 分片直传，只有分片数据经过浏览器到 R2 | `src/client/lib/chunks.ts` |
+| 请求体 100MB | WebDAV 大文件在界面上明确提示改用网页端上传 | `src/client/views/WebDavView.vue` |
+| R2 出网免费 | 预览和下载都直连 R2，不经过 Worker 中转 | `src/worker/files/raw.ts` |
+
+前端体积不影响 Worker 包体（`dist/` 走 Workers Assets 静态资源），但为了首屏体验仍然做了两件事：
+
+- Element Plus **按需注册**（`src/client/main.ts` 只注册用到的 15 个组件），不再全量引入。
+- 视图**路由懒加载**，`echarts` / `katex` / `prismjs` 这些重依赖只跟随用到的页面加载。
+
+结果：首屏 JS 从约 2.2MB 降到约 395KB（gzip 约 141KB）。
 
 ---
 

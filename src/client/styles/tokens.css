@@ -1,0 +1,140 @@
+/**
+ * 设计 token：颜色、间距、圆角、阴影、字号。
+ *
+ * 组件样式里只准出现 var(--*)，出现字面色值就是 bug。
+ * 深色不是反色：底不用纯黑，字不用纯白，主色提亮一档。
+ */
+:root {
+  color-scheme: light;
+
+  /* 背景层级 */
+  --bg-page: #f4f6f9;
+  --bg-card: #ffffff;
+  --bg-subtle: #fafbfc;
+  --bg-hover: #f7f9fc;
+  --bg-active: #f0f4ff;
+
+  /* 描边 */
+  --border: #eef0f3;
+  --border-strong: #e3e7ec;
+
+  /* 文字 */
+  --text-1: #1f2329;
+  --text-2: #5c6670;
+  --text-3: #8a94a1;
+
+  /* 品牌 */
+  --primary: #3b6ef6;
+  --primary-weak: #eaf0ff;
+  --secondary: #7a5cff;
+  --grad-primary: linear-gradient(135deg, #4f7cff, #7a5cff);
+
+  /* 状态 */
+  --success: #16b364;
+  --success-weak: #e7f8f0;
+  --warning: #f79009;
+  --warning-weak: #fff4e5;
+  --danger: #f04438;
+  --danger-weak: #feecea;
+  --info: #2e90fa;
+  --info-weak: #e8f3ff;
+
+  /* 圆角 */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 12px;
+  --radius-pill: 999px;
+
+  /* 阴影 */
+  --shadow-1: 0 1px 2px rgba(16, 24, 40, 0.04);
+  --shadow-2:
+    0 1px 2px rgba(16, 24, 40, 0.04), 0 8px 24px rgba(16, 24, 40, 0.06);
+  --shadow-3: 0 12px 32px rgba(16, 24, 40, 0.12);
+
+  /* 尺寸 */
+  --sidebar-w: 240px;
+  --sidebar-w-collapsed: 64px;
+  --topbar-h: 60px;
+  --tabbar-h: 40px;
+  --content-pad: 20px;
+  --content-gap: 16px;
+
+  /* 图表 */
+  --chart-line: #3b6ef6;
+  --chart-fill-1: rgba(59, 110, 246, 0.22);
+  --chart-fill-2: rgba(59, 110, 246, 0);
+  --chart-grid: #f0f2f5;
+  --chart-axis: #eef0f3;
+
+  /* 代码块 */
+  --code-key: #7a5cff;
+  --code-string: #16b364;
+  --code-text: #3c4652;
+
+  /* 装饰光斑 */
+  --deco-1: rgba(122, 92, 255, 0.16);
+  --deco-2: rgba(79, 124, 255, 0);
+
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+    'Microsoft YaHei', sans-serif;
+  --font-mono:
+    ui-monospace, 'Cascadia Code', 'JetBrains Mono', Consolas, monospace;
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  --bg-page: #141821;
+  --bg-card: #1b202b;
+  --bg-subtle: #20262f;
+  --bg-hover: #232a35;
+  --bg-active: #1f2a44;
+
+  --border: #262d3a;
+  --border-strong: #303846;
+
+  --text-1: #e6e9ef;
+  --text-2: #9aa4b2;
+  --text-3: #6f7a89;
+
+  --primary: #6b8dff;
+  --primary-weak: #1f2a44;
+  --secondary: #8b6bff;
+  --grad-primary: linear-gradient(135deg, #5b86ff, #8b6bff);
+
+  --success: #3ddc97;
+  --success-weak: #12261d;
+  --warning: #f5a623;
+  --warning-weak: #2a2113;
+  --danger: #ff6b5e;
+  --danger-weak: #2a1715;
+  --info: #5aa8ff;
+  --info-weak: #16263c;
+
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-2: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.45);
+  --shadow-3: 0 12px 32px rgba(0, 0, 0, 0.55);
+
+  --chart-line: #6b8dff;
+  --chart-fill-1: rgba(107, 141, 255, 0.28);
+  --chart-fill-2: rgba(107, 141, 255, 0);
+  --chart-grid: #242b36;
+  --chart-axis: #2a323f;
+
+  --code-key: #a78bfa;
+  --code-string: #4ade80;
+  --code-text: #c3cbd8;
+
+  --deco-1: rgba(139, 107, 255, 0.22);
+  --deco-2: rgba(91, 134, 255, 0);
+}
+
+@media print {
+  :root {
+    --bg-page: #ffffff;
+    --bg-card: #ffffff;
+    --text-1: #000000;
+    --text-2: #333333;
+  }
+}

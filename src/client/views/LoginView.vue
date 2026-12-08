@@ -2,11 +2,14 @@
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError } from '../api/client'
+import Icon from '../components/ui/Icon.vue'
+import { useSettingsStore } from '../stores/settings'
 import { useAuthStore } from '../stores/auth'
 
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
+const settingsStore = useSettingsStore()
 
 const username = ref('')
 const password = ref('')
@@ -15,6 +18,7 @@ const error = ref('')
 const submitting = ref(false)
 
 const passwordType = computed(() => (showPassword.value ? 'text' : 'password'))
+const siteTitle = computed(() => settingsStore.effective.title || 'CFiles')
 
 async function submit() {
   if (submitting.value) {
@@ -49,59 +53,192 @@ async function submit() {
 </script>
 
 <template>
-  <v-container class="fill-height align-center justify-center">
-    <v-card
-      class="pa-6"
-      max-width="400"
-      width="100%"
-      elevation="4"
-      rounded="lg"
-    >
-      <v-card-title class="text-h5 text-center">CFiles</v-card-title>
-      <v-card-subtitle class="text-center mb-4">管理员登录</v-card-subtitle>
+  <div class="login-page">
+    <div class="login-card">
+      <div class="login-brand">
+        <span class="login-mark"><Icon icon="mdi-cloud" :size="24" /></span>
+        <div class="login-titles">
+          <h1>{{ siteTitle }}</h1>
+          <p>管理员登录</p>
+        </div>
+      </div>
 
-      <v-form @submit.prevent="submit">
-        <v-text-field
-          v-model="username"
-          label="账号"
-          autocomplete="username"
-          prepend-inner-icon="mdi-account"
-          :disabled="submitting"
-          autofocus
-          data-testid="login-username"
-        />
+      <form class="login-form" @submit.prevent="submit">
+        <div class="field">
+          <label class="label" for="login-username">账号</label>
+          <el-input
+            id="login-username"
+            v-model="username"
+            data-testid="login-username"
+            autocomplete="username"
+            placeholder="输入管理员账号"
+            :disabled="submitting"
+            size="large"
+          >
+            <template #prefix>
+              <Icon icon="mdi-account-outline" :size="16" />
+            </template>
+          </el-input>
+        </div>
 
-        <v-text-field
-          v-model="password"
-          :type="passwordType"
-          label="密码"
-          autocomplete="current-password"
-          prepend-inner-icon="mdi-lock"
-          :append-inner-icon="showPassword ? 'mdi-eye-off' : 'mdi-eye'"
-          :disabled="submitting"
-          @click:append-inner="showPassword = !showPassword"
-        />
+        <div class="field">
+          <label class="label" for="login-password">密码</label>
+          <el-input
+            id="login-password"
+            v-model="password"
+            data-testid="login-password"
+            :type="passwordType"
+            autocomplete="current-password"
+            placeholder="输入密码"
+            :disabled="submitting"
+            size="large"
+          >
+            <template #prefix>
+              <Icon icon="mdi-lock-outline" :size="16" />
+            </template>
+            <template #suffix>
+              <button
+                type="button"
+                class="eye-btn"
+                :aria-label="showPassword ? '隐藏密码' : '显示密码'"
+                @click="showPassword = !showPassword"
+              >
+                <Icon :icon="showPassword ? 'mdi-eye-off-outline' : 'mdi-eye-outline'" :size="16" />
+              </button>
+            </template>
+          </el-input>
+        </div>
 
-        <v-alert
-          v-if="error"
-          type="error"
-          variant="tonal"
-          density="compact"
-          class="mb-4"
-        >
-          {{ error }}
-        </v-alert>
+        <div v-if="error" class="login-error" data-testid="login-error">
+          <Icon icon="mdi-alert-circle-outline" :size="16" />
+          <span>{{ error }}</span>
+        </div>
 
-        <v-btn
-          type="submit"
-          color="primary"
-          block
+        <el-button
+          type="primary"
+          size="large"
+          native-type="submit"
+          class="login-submit"
           :loading="submitting"
           :disabled="submitting"
         >
           登录
-        </v-btn>
-      </v-form>
-    </v-card>
-  </v-container>
+        </el-button>
+      </form>
+
+      <router-link to="/" class="login-back">
+        <Icon icon="mdi-arrow-left" :size="14" />
+        返回公开目录
+      </router-link>
+    </div>
+  </div>
 </template>
+
+<style scoped>
+.login-page {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: calc(100vh - 140px);
+  padding: 24px 16px;
+}
+
+.login-card {
+  width: 100%;
+  max-width: 380px;
+  padding: 32px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-2);
+}
+
+.login-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+
+.login-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border-radius: var(--radius-md);
+  background: var(--grad-primary);
+  color: #fff;
+}
+
+.login-titles h1 {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+.login-titles p {
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.login-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.eye-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+}
+
+.eye-btn:hover {
+  color: var(--text-1);
+}
+
+.login-error {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--danger-weak);
+  color: var(--danger);
+  font-size: 13px;
+}
+
+.login-submit {
+  width: 100%;
+  margin-top: 4px;
+}
+
+.login-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 20px;
+  font-size: 12px;
+  color: var(--text-3);
+  text-decoration: none;
+}
+
+.login-back:hover {
+  color: var(--primary);
+}
+</style>

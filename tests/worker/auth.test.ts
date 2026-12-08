@@ -370,6 +370,31 @@ describe('auth routes', () => {
     await expect(response.json()).resolves.toEqual({ ok: true })
   })
 
+  it('omits Secure from the session cookie on plain HTTP (LAN / local dev)', async () => {
+    // 局域网用 http://IP 访问时浏览器会直接丢弃带 Secure 的 Cookie，
+    // 那样登录成功也会立刻掉线，所以这里必须不带 Secure。
+    const response = await SELF.fetch('http://192.168.2.38:5173/api/auth/login', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: 'http://192.168.2.38:5173',
+      },
+      body: JSON.stringify({
+        username: env.CFILES_ADMIN_USERNAME,
+        password: env.CFILES_ADMIN_PASSWORD,
+      }),
+    })
+
+    expect(response.status).toBe(200)
+    const setCookie = response.headers.get('set-cookie') ?? ''
+    expect(setCookie).toMatch(
+      new RegExp(
+        `^${SESSION_COOKIE_NAME}=[^;]+; HttpOnly; SameSite=Lax; Path=/; Max-Age=604800$`,
+      ),
+    )
+    expect(setCookie).not.toContain('Secure')
+  })
+
   it('rejects a wrong password with 401 after roughly 500ms', async () => {
     const started = Date.now()
     const response = await SELF.fetch('https://example.com/api/auth/login', {

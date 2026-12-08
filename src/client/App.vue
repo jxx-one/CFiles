@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { useTheme } from 'vuetify'
-import AdminLayout from './layouts/AdminLayout.vue'
+import AppShell from './layouts/AppShell.vue'
 import GuestLayout from './layouts/GuestLayout.vue'
 import { useAuthStore } from './stores/auth'
 import { useSettingsStore } from './stores/settings'
-import { applyCssVars, applyTheme, cssUrl, readThemePreference } from './theme'
+import { applyCssVars, useTheme } from './theme'
 
 const route = useRoute()
 const auth = useAuthStore()
@@ -14,103 +13,71 @@ const settingsStore = useSettingsStore()
 const theme = useTheme()
 
 const layout = computed(() =>
-  auth.isAdmin && route.path !== '/login' ? AdminLayout : GuestLayout,
+  auth.isAdmin && route.path !== '/login' ? AppShell : GuestLayout,
 )
 
-// 站点设置一变化（启动初始化、保存、恢复默认）就同步主题和 CSS 变量。
+// 站点设置一变化（启动初始化、保存、恢复默认）就同步 CSS 变量与背景。
 watch(
   () => settingsStore.settings,
   (settings) => {
-    applyTheme(theme, settings)
     applyCssVars(settings)
   },
   { deep: true, immediate: true },
 )
 
-// 没有手选主题且站点设置为“跟随系统”时，系统明暗变化要实时生效；
-// 一旦用户手动切换过，就不再被系统设置覆盖。
-let systemThemeQuery: MediaQueryList | null = null
+// 主题切换时品牌色与背景图也要跟着换成对应主题那一组。
+watch(
+  () => theme.resolved.value,
+  () => {
+    applyCssVars(settingsStore.effective)
+  },
+)
 
-function handleSystemThemeChange(event: MediaQueryListEvent): void {
-  if (readThemePreference() !== null) {
-    return
+// 背景图跟随当前实际生效的浅色/深色主题。
+const appStyle = computed(() => {
+  const settings = settingsStore.effective
+  const background =
+    theme.isDark.value ? settings.background.dark : settings.background.light
+  const style: Record<string, string> = {}
+  if (background !== '') {
+    style['--cfiles-page-bg'] = `url(${JSON.stringify(background)})`
   }
-  if (settingsStore.settings.defaultTheme !== 'system') {
-    return
-  }
-  theme.change(event.matches ? 'dark' : 'light')
-}
+  return style
+})
 
+// 系统明暗变化由 theme.ts 统一监听，这里不需要重复处理。
 onMounted(() => {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
-    return
-  }
-  systemThemeQuery = window.matchMedia('(prefers-color-scheme: dark)')
-  systemThemeQuery.addEventListener('change', handleSystemThemeChange)
+  applyCssVars(settingsStore.effective)
 })
 
 onUnmounted(() => {
-  systemThemeQuery?.removeEventListener('change', handleSystemThemeChange)
-  systemThemeQuery = null
-})
-
-// 背景图跟随当前实际生效的浅色/深色主题。
-const appStyle = computed<Record<string, string>>(() => {
-  const settings = settingsStore.effective
-  const background =
-    theme.global.name.value === 'dark'
-      ? settings.background.dark
-      : settings.background.light
-
-  if (background === '') {
-    return {}
-  }
-  const style: Record<string, string> = {
-    backgroundImage: cssUrl(background),
-    backgroundSize: 'cover',
-    backgroundAttachment: 'fixed',
-  }
-  return style
+  // 无需清理：监听器由 theme.ts 持有。
 })
 </script>
 
 <template>
-  <v-app :style="appStyle">
+  <div class="app-root" :style="appStyle">
+    <div class="app-bg" aria-hidden="true" />
     <component :is="layout">
       <router-view />
     </component>
-  </v-app>
+  </div>
 </template>
 
-<style>
-/*
- * 毛玻璃效果统一放在这里，Task 14/17 的文件列表和预览可直接复用：
- * 变量是 0–1 的小数，0 表示完全不透明，1 表示完全透明 + 背景模糊。
- */
-.cfiles-glass-appbar {
-  background-color: rgba(
-    var(--v-theme-surface),
-    calc(1 - var(--cfiles-glass-appbar, 0))
-  ) !important;
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
+<style scoped>
+.app-root {
+  position: relative;
+  min-height: 100vh;
 }
 
-.cfiles-glass-filelist {
-  background-color: rgba(
-    var(--v-theme-surface),
-    calc(1 - var(--cfiles-glass-filelist, 0))
-  ) !important;
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
-}
-
-.cfiles-glass-preview {
-  background-color: rgba(
-    var(--v-theme-surface),
-    calc(1 - var(--cfiles-glass-preview, 0))
-  ) !important;
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
+/* 背景图单独一层，避免覆盖内容和拦截点击。 */
+.app-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  background-image: var(--cfiles-page-bg, none);
+  background-size: cover;
+  background-position: center;
+  pointer-events: none;
 }
 </style>

@@ -2,9 +2,6 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory } from 'vue-router'
-import { createVuetify } from 'vuetify'
-import * as components from 'vuetify/components'
-import * as directives from 'vuetify/directives'
 import type { Component } from 'vue'
 import ConfirmDialog from '../../src/client/components/ConfirmDialog.vue'
 import FileActions from '../../src/client/components/FileActions.vue'
@@ -19,10 +16,6 @@ import { useSettingsStore } from '../../src/client/stores/settings'
 import { encodeEntryPath } from '../../src/client/lib/path'
 import { formatDate } from '../../src/client/lib/format'
 import type { FileEntry, ListResponse } from '../../src/shared/types'
-
-function createTestVuetify() {
-  return createVuetify({ components, directives })
-}
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(body === null ? null : JSON.stringify(body), {
@@ -102,7 +95,7 @@ function mountStandalone(
 ): VueWrapper {
   return mount(component, {
     props,
-    global: { plugins: [createTestVuetify()] },
+    global: { plugins: [] },
     attachTo: document.body,
   })
 }
@@ -142,7 +135,7 @@ function click(selector: string): void {
 }
 
 function clickMenuItem(label: string): void {
-  const item = Array.from(document.body.querySelectorAll('.v-list-item')).find(
+  const item = Array.from(document.body.querySelectorAll('.el-dropdown-menu__item')).find(
     (element) => element.textContent?.includes(label),
   )
   if (!(item instanceof HTMLElement)) {
@@ -211,7 +204,7 @@ async function mountFilesView(options: MountFilesOptions = {}) {
   await router.isReady()
 
   const wrapper = mount(FilesView, {
-    global: { plugins: [createTestVuetify(), pinia, router] },
+    global: { plugins: [pinia, router] },
     attachTo: document.body,
   })
   await settle()
@@ -274,7 +267,7 @@ describe('NewFolderDialog', () => {
     await settle()
 
     expect(document.body.textContent).toContain('新建文件夹')
-    setValue('[data-testid="entry-name"] input', '新目录')
+    setValue('[data-testid="entry-name"]', '新目录')
     click('[data-testid="new-submit"]')
     await settle()
 
@@ -300,8 +293,8 @@ describe('NewFolderDialog', () => {
     await settle()
 
     expect(document.body.textContent).toContain('新建文本文件')
-    setValue('[data-testid="entry-name"] input', '笔记.md')
-    setValue('[data-testid="text-content"] textarea', '# 标题\n正文')
+    setValue('[data-testid="entry-name"]', '笔记.md')
+    setValue('[data-testid="text-content"]', '# 标题\n正文')
     click('[data-testid="new-submit"]')
     await settle()
 
@@ -346,10 +339,10 @@ describe('RenameDialog', () => {
     await settle()
 
     expect(
-      (bodyElement('[data-testid="rename-name"] input') as HTMLInputElement).value,
+      (bodyElement('[data-testid="rename-name"]') as HTMLInputElement).value,
     ).toBe('旧名.txt')
 
-    setValue('[data-testid="rename-name"] input', '新名.txt')
+    setValue('[data-testid="rename-name"]', '新名.txt')
     click('[data-testid="rename-submit"]')
     await settle()
 
@@ -374,7 +367,7 @@ describe('RenameDialog', () => {
     })
     await settle()
 
-    setValue('[data-testid="rename-name"] input', '重名.txt')
+    setValue('[data-testid="rename-name"]', '重名.txt')
     click('[data-testid="rename-submit"]')
     await settle()
 
@@ -505,11 +498,11 @@ describe('FileActions', () => {
       }),
     )
 
-    const item = Array.from(document.body.querySelectorAll('.v-list-item')).find(
+    const item = Array.from(document.body.querySelectorAll('.el-dropdown-menu__item')).find(
       (element) => element.textContent?.includes('继承公开（由上级目录决定）'),
     )
     expect(item).toBeTruthy()
-    expect(item?.className).toContain('v-list-item--disabled')
+    expect(item?.className).toContain('is-disabled')
   })
 
   it('keeps the inherited label disabled even when the entry itself is public', async () => {
@@ -522,11 +515,11 @@ describe('FileActions', () => {
       }),
     )
 
-    const item = Array.from(document.body.querySelectorAll('.v-list-item')).find(
+    const item = Array.from(document.body.querySelectorAll('.el-dropdown-menu__item')).find(
       (element) => element.textContent?.includes('继承公开（由上级目录决定）'),
     )
     expect(item).toBeTruthy()
-    expect(item?.className).toContain('v-list-item--disabled')
+    expect(item?.className).toContain('is-disabled')
     expect(document.body.textContent).not.toContain('取消公开')
   })
 
@@ -734,7 +727,7 @@ describe('FilesView dialog wiring', () => {
     await newFolderButton?.trigger('click')
     await settle()
 
-    setValue('[data-testid="entry-name"] input', '新目录')
+    setValue('[data-testid="entry-name"]', '新目录')
     click('[data-testid="new-submit"]')
     await settle()
 

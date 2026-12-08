@@ -3,7 +3,7 @@ import type { Context } from 'hono'
 import { defaultSiteSettings } from '../shared/site-config'
 import type { Env } from './env'
 import {
-  SESSION_COOKIE_NAME,
+  clearSessionCookie,
   issueFileToken,
   issueSession,
   readSession,
@@ -130,6 +130,21 @@ function isJsonObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+/**
+ * 请求是否走 HTTPS。
+ *
+ * 用来决定会话 Cookie 要不要带 `Secure`：生产环境挂在 Cloudflare 后面总是
+ * https；本地或局域网用 http://IP 访问时，浏览器会把带 Secure 的 Cookie 丢掉，
+ * 表现为登录成功却立刻掉线。
+ */
+function isHttpsRequest(url: string): boolean {
+  try {
+    return new URL(url).protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
 function invalidBody(): ApiError {
   return new ApiError('INVALID_BODY', 400, '请求体格式不正确')
 }
@@ -191,7 +206,9 @@ app.post('/api/auth/login', async (c) => {
   // same generic 500 the global error handler uses and send no Set-Cookie.
   let setCookie: string
   try {
-    setCookie = await issueSession(c.env)
+    // 生产环境（https）依然带 Secure；局域网用 http://IP 调试时浏览器会丢弃
+    // 带 Secure 的 Cookie，所以按请求协议决定。
+    setCookie = await issueSession(c.env, Date.now(), isHttpsRequest(c.req.url))
   } catch {
     throw new ApiError('INTERNAL_ERROR', 500, '服务器内部错误')
   }
@@ -204,10 +221,7 @@ app.post('/api/auth/logout', (c) => {
     throw new ApiError('FORBIDDEN', 403, '跨站请求被拒绝')
   }
 
-  c.header(
-    'Set-Cookie',
-    `${SESSION_COOKIE_NAME}=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0`,
-  )
+  c.header('Set-Cookie', clearSessionCookie(isHttpsRequest(c.req.url)))
   return c.json({ ok: true })
 })
 

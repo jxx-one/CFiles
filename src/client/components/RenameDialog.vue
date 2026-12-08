@@ -83,56 +83,60 @@ async function submit(): Promise<void> {
 </script>
 
 <template>
-  <v-dialog
+  <el-dialog
     :model-value="props.modelValue"
-    max-width="440"
-    :persistent="loading"
+    title="重命名"
+    width="440px"
+    :close-on-click-modal="!loading"
+    :close-on-press-escape="!loading"
+    :show-close="!loading"
+    align-center
+    data-testid="rename-dialog"
     @update:model-value="update"
   >
-    <v-card data-testid="rename-dialog">
-      <v-card-title class="text-body-1 font-weight-bold">
-        重命名
-      </v-card-title>
+    <div class="form-field">
+      <label class="form-label" for="rename-name">名称</label>
+      <el-input
+        id="rename-name"
+        v-model="name"
+        data-testid="rename-name"
+        :disabled="loading"
+        @keydown.enter.prevent="submit"
+      />
+    </div>
 
-      <v-card-text>
-        <v-text-field
-          v-model="name"
-          data-testid="rename-name"
-          label="名称"
-          variant="outlined"
-          density="comfortable"
-          autofocus
-          :disabled="loading"
-          hide-details
-          @keydown.enter.prevent="submit"
-        />
-        <v-alert
-          v-if="error"
-          type="error"
-          variant="tonal"
-          density="compact"
-          class="mt-2"
-          data-testid="rename-error"
-        >
-          {{ error }}
-        </v-alert>
-      </v-card-text>
+    <div v-if="error" class="error-bar" data-testid="rename-error">
+      {{ error }}
+    </div>
 
-      <v-card-actions>
-        <v-spacer />
-        <v-btn variant="text" :disabled="loading" @click="update(false)">
-          取消
-        </v-btn>
-        <v-btn
-          color="primary"
-          variant="flat"
-          :loading="loading"
-          data-testid="rename-submit"
-          @click="submit"
-        >
-          保存
-        </v-btn>
-      </v-card-actions>
-    </v-card>
-  </v-dialog>
+    <template #footer>
+      <el-button :disabled="loading" @click="update(false)">取消</el-button>
+      <el-button
+        type="primary"
+        :loading="loading"
+        data-testid="rename-submit"
+        @click="submit"
+      >
+        保存
+      </el-button>
+    </template>
+  </el-dialog>
 </template>
+
+<style scoped>
+.form-label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.error-bar {
+  margin-top: 12px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--danger-weak);
+  color: var(--danger);
+  font-size: 13px;
+}
+</style>

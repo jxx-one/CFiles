@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import type { FileEntry } from '../../shared/types'
 import { entryPath } from '../lib/path'
+import Icon from './ui/Icon.vue'
 
 const props = defineProps<{
   entry: FileEntry
@@ -54,46 +55,48 @@ watch(
 <template>
   <div class="image-preview" data-testid="image-preview">
     <div class="image-toolbar">
-      <v-btn
-        icon="mdi-magnify-minus-outline"
-        variant="text"
-        density="comfortable"
+      <el-button
+        text
+        class="tool-btn"
         aria-label="缩小"
         title="缩小"
         data-testid="image-zoom-out"
         @click="zoomOut"
-      />
-      <v-btn
-        variant="text"
-        density="comfortable"
+      >
+        <Icon icon="mdi-magnify-minus-outline" :size="18" />
+      </el-button>
+      <el-button
+        text
+        class="tool-btn tool-btn--label num"
         data-testid="image-zoom-reset"
         @click="reset"
       >
         {{ percent }}%
-      </v-btn>
-      <v-btn
-        icon="mdi-magnify-plus-outline"
-        variant="text"
-        density="comfortable"
+      </el-button>
+      <el-button
+        text
+        class="tool-btn"
         aria-label="放大"
         title="放大"
         data-testid="image-zoom-in"
         @click="zoomIn"
-      />
-      <v-btn
-        variant="text"
-        density="comfortable"
+      >
+        <Icon icon="mdi-magnify-plus-outline" :size="18" />
+      </el-button>
+      <el-button
+        text
+        class="tool-btn tool-btn--label"
         data-testid="image-zoom-100"
         @click="reset"
       >
         1:1
-      </v-btn>
+      </el-button>
     </div>
 
     <div class="image-stage" @wheel="onWheel">
-      <v-alert v-if="failed" type="error" variant="tonal">
+      <div v-if="failed" class="alert alert--danger">
         图片加载失败，请直接下载查看。
-      </v-alert>
+      </div>
       <img
         v-else
         :src="src"
@@ -121,7 +124,27 @@ watch(
   justify-content: center;
   gap: 4px;
   padding: 4px;
-  border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  border-bottom: 1px solid var(--border);
+}
+
+.tool-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  min-width: 28px;
+  padding: 0 8px;
+  border-radius: var(--radius-md);
+  color: var(--text-2);
+}
+
+.tool-btn:hover {
+  background: var(--bg-hover);
+  color: var(--primary);
+}
+
+.tool-btn--label {
+  font-size: 13px;
 }
 
 .image-stage {
@@ -132,7 +155,8 @@ watch(
   justify-content: center;
   overflow: auto;
   padding: 16px;
-  background: rgba(var(--v-theme-on-surface), 0.03);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
 }
 
 .image-target {
@@ -142,5 +166,17 @@ watch(
   transform-origin: center center;
   transition: transform 0.12s ease-out;
   user-select: none;
+  border-radius: var(--radius-sm);
+}
+
+.alert {
+  padding: 12px 16px;
+  border-radius: var(--radius-md);
+  font-size: 13px;
+}
+
+.alert--danger {
+  background: var(--danger-weak);
+  color: var(--danger);
 }
 </style>

@@ -6,14 +6,19 @@ import {
   type RouterHistory,
 } from 'vue-router'
 import { useAuthStore } from './stores/auth'
-import FilesView from './views/FilesView.vue'
-import HomeView from './views/HomeView.vue'
-import LoginView from './views/LoginView.vue'
-import PublicDirsView from './views/PublicDirsView.vue'
-import SearchView from './views/SearchView.vue'
-import SettingsView from './views/SettingsView.vue'
-import SystemView from './views/SystemView.vue'
-import WebDavView from './views/WebDavView.vue'
+
+/**
+ * 视图一律按路由懒加载：echarts、katex、prismjs 这些重依赖只跟着用到它的
+ * 页面走，登录页和文件页不必为仪表盘的图表付出首屏体积。
+ */
+const FilesView = () => import('./views/FilesView.vue')
+const HomeView = () => import('./views/HomeView.vue')
+const LoginView = () => import('./views/LoginView.vue')
+const PublicDirsView = () => import('./views/PublicDirsView.vue')
+const SearchView = () => import('./views/SearchView.vue')
+const SettingsView = () => import('./views/SettingsView.vue')
+const SystemView = () => import('./views/SystemView.vue')
+const WebDavView = () => import('./views/WebDavView.vue')
 
 declare module 'vue-router' {
   interface RouteMeta {
