@@ -13,7 +13,9 @@ import {
 import {
   createFolder,
   createTextFile,
+  deleteEntries,
   deleteEntry,
+  moveEntries,
   moveEntry,
   readTextContent,
   renameEntry,
@@ -486,6 +488,51 @@ app.delete('/api/file', async (c) => {
   }
   await deleteEntry(c.env, path)
   return c.body(null, 204)
+})
+
+/** 一次批量操作最多处理的条目数；页面每页上限 500，够用也能限制单请求耗时。 */
+const MAX_BATCH_SIZE = 500
+
+/** 校验批量操作的路径数组：非空、不超限、每项都是非空字符串。 */
+function parseBatchPaths(body: unknown): string[] | null {
+  if (!isJsonObject(body) || !Array.isArray(body.paths)) {
+    return null
+  }
+  const paths = body.paths
+  if (paths.length === 0 || paths.length > MAX_BATCH_SIZE) {
+    return null
+  }
+  if (paths.some((path) => typeof path !== 'string' || path === '')) {
+    return null
+  }
+  return paths as string[]
+}
+
+/**
+ * Admin: 批量删除。请求体是 `{ paths: string[] }`，逐条独立执行，
+ * 返回成功列表与逐条失败原因（部分成功不会整体回滚）。
+ */
+app.post('/api/files/batch-delete', async (c) => {
+  await requireAdminMutation(c)
+  const paths = parseBatchPaths(await readJsonBody(c))
+  if (paths === null) {
+    throw invalidBody()
+  }
+  return c.json(await deleteEntries(c.env, paths))
+})
+
+/**
+ * Admin: 批量移动。请求体是 `{ paths: string[], parentPath: string }`，
+ * 逐条独立执行，返回移动结果与逐条失败原因。
+ */
+app.post('/api/files/batch-move', async (c) => {
+  await requireAdminMutation(c)
+  const body = await readJsonBody(c)
+  const paths = parseBatchPaths(body)
+  if (paths === null || !isJsonObject(body) || typeof body.parentPath !== 'string') {
+    throw invalidBody()
+  }
+  return c.json(await moveEntries(c.env, paths, body.parentPath))
 })
 
 /** Admin: read a text file. */

@@ -3,6 +3,7 @@ import { createPinia } from 'pinia'
 import {
   ElAlert,
   ElButton,
+  ElCheckbox,
   ElDialog,
   ElDropdown,
   ElDropdownItem,
@@ -53,6 +54,7 @@ import type { SiteSettings } from '../shared/types'
 const components = [
   ElAlert,
   ElButton,
+  ElCheckbox,
   ElDialog,
   ElDropdown,
   ElDropdownItem,

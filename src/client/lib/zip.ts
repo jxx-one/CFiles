@@ -227,6 +227,167 @@ export async function prepareZipTarget(
 }
 
 /**
+ * One planned archive entry: the source entry plus its name inside the zip
+ * (folder names are stored without the trailing slash).
+ */
+interface ZipPlanItem {
+  entry: FileEntry
+  name: string
+}
+
+/** True when `child` is `parent` itself or a descendant of it. */
+function pathIsAtOrUnder(child: string, parent: string): boolean {
+  const normalizedChild = normalizeRoot(child)
+  const normalizedParent = normalizeRoot(parent)
+  if (normalizedChild === normalizedParent) {
+    return true
+  }
+  if (normalizedParent === '/') {
+    return true
+  }
+  return normalizedChild.startsWith(`${normalizedParent}/`)
+}
+
+/** Last segment of a path, i.e. the entry's own name. */
+function baseName(path: string): string {
+  const segments = normalizeRoot(path).split('/').filter((segment) => segment !== '')
+  return segments.at(-1) ?? '云窝窝'
+}
+
+/**
+ * Drops selections that are already covered by another selection: a folder and
+ * one of its children must not both become archive roots.
+ */
+function outermostRoots(entries: FileEntry[]): FileEntry[] {
+  const seen = new Set<string>()
+  const unique: FileEntry[] = []
+  for (const entry of entries) {
+    const path = normalizeRoot(entry.path)
+    if (!seen.has(path)) {
+      seen.add(path)
+      unique.push({ ...entry, path })
+    }
+  }
+  return unique.filter(
+    (candidate) =>
+      !unique.some(
+        (other) => other.path !== candidate.path && pathIsAtOrUnder(candidate.path, other.path),
+      ),
+  )
+}
+
+/**
+ * Collects everything the caller selected: files are taken as-is, folders are
+ * walked recursively. The folder itself is included so that an empty folder
+ * still produces a directory entry in the archive.
+ */
+export async function collectSelectionEntries(
+  entries: FileEntry[],
+  signal?: AbortSignal,
+): Promise<FileEntry[]> {
+  const roots = outermostRoots(entries)
+  const collected: FileEntry[] = []
+  for (const root of roots) {
+    collected.push(root)
+    if (root.kind !== 'folder') {
+      continue
+    }
+    const children = await collectFolderEntries(root.path, signal)
+    collected.push(...children)
+    if (collected.length > ZIP_MAX_ENTRIES) {
+      throw new Error(`选中内容超过 ${ZIP_MAX_ENTRIES} 个条目，请分批下载。`)
+    }
+  }
+  return collected
+}
+
+/** Archive-internal name of `entry` for a multi-root selection. */
+function selectionName(entry: FileEntry, roots: FileEntry[]): string | null {
+  const path = normalizeRoot(entry.path)
+  const root = roots.find(
+    (candidate) => candidate.path !== '/' && pathIsAtOrUnder(path, candidate.path),
+  )
+  if (root === undefined) {
+    // 选中的根是 `/`（理论上前端不会这么发），退化成相对根目录的路径。
+    return path.replace(/^\/+/, '')
+  }
+  return `${root.name}${path.slice(root.path.length)}`
+}
+
+/** Suggested file name of a multi-selection archive. */
+export function selectionArchiveName(entries: FileEntry[]): string {
+  const roots = outermostRoots(entries)
+  if (roots.length === 1) {
+    return `${roots[0]?.name ?? '云窝窝'}.zip`
+  }
+  return `批量下载-${roots.length}项.zip`
+}
+
+/**
+ * Opens the save picker for a multi-selection download.
+ *
+ * Like `prepareZipTarget`, call this synchronously from the click handler so
+ * the browser still sees the user gesture.
+ */
+export async function prepareSelectionZipTarget(
+  entries: FileEntry[],
+): Promise<ZipTarget | null> {
+  const pickerWindow = window as WindowWithSavePicker
+  if (typeof pickerWindow.showSaveFilePicker !== 'function') {
+    return null
+  }
+
+  const fileHandle = await pickerWindow.showSaveFilePicker({
+    suggestedName: selectionArchiveName(entries),
+    types: [
+      {
+        description: 'ZIP 压缩包',
+        accept: { 'application/zip': ['.zip'] },
+      },
+    ],
+  })
+
+  return {
+    fileHandle,
+    writable: await fileHandle.createWritable(),
+  }
+}
+
+/**
+ * Downloads several selected entries as one zip.
+ *
+ * @param roots The entries the user selected (files and/or folders).
+ * @param entries The full flat list from `collectSelectionEntries`.
+ */
+export async function downloadSelectionZip(
+  roots: FileEntry[],
+  entries: FileEntry[],
+  onProgress?: (done: number, total: number) => void,
+  signal?: AbortSignal,
+  target?: ZipTarget | null,
+): Promise<Uint8Array | void> {
+  const outermost = outermostRoots(roots)
+  const items: ZipPlanItem[] = []
+  for (const entry of entries) {
+    const name = selectionName(entry, outermost)
+    if (name === null || name === '') {
+      continue
+    }
+    items.push({ entry, name })
+  }
+
+  const resolvedTarget =
+    target === undefined ? await prepareSelectionZipTarget(outermost) : target
+  return runZip(
+    items,
+    selectionArchiveName(outermost),
+    onProgress,
+    signal,
+    resolvedTarget,
+  )
+}
+
+/**
  * Downloads `path` as a zip.
  *
  * @param path The selected folder's absolute path.
@@ -246,18 +407,44 @@ export async function downloadFolderZip(
   target?: ZipTarget | null,
 ): Promise<Uint8Array | void> {
   const root = normalizeRoot(path)
+  const items: ZipPlanItem[] = []
+  for (const entry of entries) {
+    const name = relativeName(entry, root)
+    if (name === '') {
+      continue
+    }
+    items.push({ entry, name })
+  }
+
+  const resolvedTarget =
+    target === undefined ? await prepareZipTarget(root) : target
+  return runZip(items, archiveName(root), onProgress, signal, resolvedTarget)
+}
+
+/**
+ * Writes one archive from a ready-made plan.
+ *
+ * Only files are fetched; folders become explicit directory entries so empty
+ * folders survive. Progress is reported in bytes.
+ */
+async function runZip(
+  items: ZipPlanItem[],
+  name: string,
+  onProgress?: (done: number, total: number) => void,
+  signal?: AbortSignal,
+  target?: ZipTarget | null,
+): Promise<Uint8Array | void> {
   const settings = useSettingsStore()
   const limitMiB = Math.max(1, Number(settings.settings.zipMemoryLimitMiB) || 1)
   const limitBytes = limitMiB * 1024 * 1024
 
-  const files = entries.filter((entry) => entry.kind === 'file')
+  const files = items.filter((item) => item.entry.kind === 'file')
   const totalBytes = files.reduce(
-    (sum, entry) => sum + Math.max(0, entry.size),
+    (sum, item) => sum + Math.max(0, item.entry.size),
     0,
   )
 
-  const resolvedTarget =
-    target === undefined ? await prepareZipTarget(root) : target
+  const resolvedTarget = target ?? null
 
   // 没有“另存为”能力时先按总大小拦截，避免下载完才失败、白白消耗流量。
   if (resolvedTarget === null && totalBytes > limitBytes) {
@@ -388,28 +575,18 @@ export async function downloadFolderZip(
 
     checkCancelled()
     const directories = new Set<string>()
-    for (const entry of entries) {
-      const name = relativeName(entry, root)
-      if (name === '') {
-        continue
-      }
-      if (entry.kind === 'folder') {
-        addParentDirectories(name, directories)
-        directories.add(`${name}/`)
-      } else {
-        addParentDirectories(name, directories)
+    for (const item of items) {
+      addParentDirectories(item.name, directories)
+      if (item.entry.kind === 'folder') {
+        directories.add(`${item.name}/`)
       }
     }
     for (const directory of [...directories].sort()) {
       addDirectory(directory)
     }
 
-    for (const entry of files) {
-      const name = relativeName(entry, root)
-      if (name === '') {
-        continue
-      }
-      await addFile(entry, name)
+    for (const { entry, name: fileName } of files) {
+      await addFile(entry, fileName)
     }
 
     zip.end()
@@ -435,7 +612,7 @@ export async function downloadFolderZip(
 
     triggerBlobDownload(
       new Blob([zipped], { type: 'application/zip' }),
-      archiveName(root),
+      name,
     )
     return zipped
   } catch (error) {

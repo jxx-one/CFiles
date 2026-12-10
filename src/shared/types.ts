@@ -98,6 +98,29 @@ export interface ListResponse {
   pageSize: number
 }
 
+/** 批量操作里单条失败的原因。 */
+export interface BatchFailure {
+  path: string
+  message: string
+}
+
+/**
+ * Response body of `POST /api/files/batch-delete`：成功的路径与逐条失败原因。
+ * 单条失败不影响其余条目，所以两个列表都可能非空。
+ */
+export interface BatchDeleteResult {
+  deleted: string[]
+  failed: BatchFailure[]
+}
+
+/**
+ * Response body of `POST /api/files/batch-move`：每条移动前后的路径与失败原因。
+ */
+export interface BatchMoveResult {
+  moved: Array<{ from: string; to: string }>
+  failed: BatchFailure[]
+}
+
 /** One search hit: the entry plus the path shown to the viewer. */
 export interface SearchItem extends FileEntry {
   /**

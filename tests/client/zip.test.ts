@@ -3,8 +3,11 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   collectFolderEntries,
+  collectSelectionEntries,
   downloadFolderZip,
+  downloadSelectionZip,
   prepareZipTarget,
+  selectionArchiveName,
 } from '../../src/client/lib/zip'
 import { useSettingsStore } from '../../src/client/stores/settings'
 import type { FileEntry, ListResponse } from '../../src/shared/types'
@@ -304,5 +307,122 @@ describe('collectFolderEntries', () => {
     )
 
     await expect(collectFolderEntries('/大目录')).rejects.toThrow(/5000/)
+  })
+})
+
+describe('collectSelectionEntries', () => {
+  it('keeps selected files and walks selected folders', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = new URL(String(input), 'http://localhost')
+        const path = url.searchParams.get('path')
+        if (path === '/相册') {
+          return jsonResponse(
+            listResponse({
+              path,
+              items: [
+                folderEntry({ name: '子目录', path: '/相册/子目录' }),
+                fileEntry({ name: 'a.jpg', path: '/相册/a.jpg' }),
+              ],
+              total: 2,
+            }),
+          )
+        }
+        if (path === '/相册/子目录') {
+          return jsonResponse(
+            listResponse({
+              path,
+              items: [fileEntry({ name: 'b.jpg', path: '/相册/子目录/b.jpg' })],
+              total: 1,
+            }),
+          )
+        }
+        return jsonResponse(listResponse({ path: path ?? '/' }))
+      }),
+    )
+
+    const roots = [
+      fileEntry({ name: '说明.txt', path: '/说明.txt' }),
+      folderEntry({ name: '相册', path: '/相册' }),
+      // 已经被 /相册 包含的子项不应该再单独收集一次。
+      fileEntry({ name: 'a.jpg', path: '/相册/a.jpg' }),
+    ]
+
+    const entries = await collectSelectionEntries(roots)
+    const paths = entries.map((entry) => entry.path).sort()
+
+    expect(paths).toEqual([
+      '/相册',
+      '/相册/a.jpg',
+      '/相册/子目录',
+      '/相册/子目录/b.jpg',
+      '/说明.txt',
+    ])
+  })
+})
+
+describe('downloadSelectionZip', () => {
+  it('packs several selections into one archive, keeping their own names', async () => {
+    vi.stubGlobal(
+      'fetch',
+      mockFetchBodies({
+        '/说明.txt': encoder.encode('hello'),
+        '/相册/子目录/b.jpg': encoder.encode('img'),
+      }),
+    )
+
+    const roots = [
+      fileEntry({ name: '说明.txt', path: '/说明.txt', size: 5 }),
+      folderEntry({ name: '相册', path: '/相册' }),
+    ]
+    const entries = [
+      ...roots,
+      folderEntry({ name: '子目录', path: '/相册/子目录' }),
+      fileEntry({ name: 'b.jpg', path: '/相册/子目录/b.jpg', size: 3 }),
+    ]
+
+    const progress: Array<[number, number]> = []
+    const bytes = await downloadSelectionZip(roots, entries, (done, total) => {
+      progress.push([done, total])
+    })
+
+    expect(bytes).toBeInstanceOf(Uint8Array)
+    const unpacked = unzipSync(bytes as Uint8Array)
+    const names = Object.keys(unpacked)
+
+    // 每个选中项都以自己的名字成为压缩包的顶层条目。
+    expect(names).toContain('说明.txt')
+    expect(names).toContain('相册/')
+    expect(names).toContain('相册/子目录/')
+    expect(names).toContain('相册/子目录/b.jpg')
+    expect(names.every((name) => !name.startsWith('/'))).toBe(true)
+    expect(new TextDecoder().decode(unpacked['说明.txt'])).toBe('hello')
+    expect(new TextDecoder().decode(unpacked['相册/子目录/b.jpg'])).toBe('img')
+    expect(progress.at(-1)).toEqual([8, 8])
+  })
+
+  it('keeps an empty selected folder in the archive', async () => {
+    vi.stubGlobal('fetch', vi.fn())
+
+    const roots = [folderEntry({ name: '空文件夹', path: '/空文件夹' })]
+    const bytes = await downloadSelectionZip(roots, roots)
+
+    const unpacked = unzipSync(bytes as Uint8Array)
+    expect(Object.keys(unpacked)).toEqual(['空文件夹/'])
+  })
+
+  it('suggests a name that matches the number of selections', async () => {
+    expect(selectionArchiveName([fileEntry({ name: 'a.txt', path: '/a.txt' })])).toBe(
+      'a.txt.zip',
+    )
+    expect(
+      selectionArchiveName([
+        fileEntry({ name: 'a.txt', path: '/a.txt' }),
+        folderEntry({ name: '相册', path: '/相册' }),
+        // 子项不计入顶层数量。
+        fileEntry({ name: 'a.jpg', path: '/相册/a.jpg' }),
+      ]),
+    ).toBe('批量下载-2项.zip')
   })
 })

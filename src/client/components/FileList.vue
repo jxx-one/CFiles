@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import type { FileEntry } from '../../shared/types'
 import type { FileSort, SortOrder } from '../composables/useFiles'
 import { formatBytes, formatDate } from '../lib/format'
@@ -8,18 +9,31 @@ import FileIcon from './FileIcon.vue'
 import Icon from './ui/Icon.vue'
 import PublicBadge from './PublicBadge.vue'
 
-const props = defineProps<{
-  items: FileEntry[]
-  isAdmin: boolean
-  /** 站点设置里的第三方在线预览开关，传给每行操作菜单。 */
-  externalViewer?: boolean
-  /** 当前排序字段（与 useFiles 的服务端排序保持一致）。 */
-  sort: FileSort
-  /** 当前排序方向。 */
-  order: SortOrder
-}>()
+const props = withDefaults(
+  defineProps<{
+    items: FileEntry[]
+    isAdmin: boolean
+    /** 站点设置里的第三方在线预览开关，传给每行操作菜单。 */
+    externalViewer?: boolean
+    /** 当前排序字段（与 useFiles 的服务端排序保持一致）。 */
+    sort: FileSort
+    /** 当前排序方向。 */
+    order: SortOrder
+    /** 是否显示行首复选框（只有能删除的管理员才需要）。 */
+    selectable?: boolean
+    /** 已选中的路径，受控值由页面持有。 */
+    selected?: string[]
+  }>(),
+  {
+    externalViewer: false,
+    selectable: false,
+    selected: () => [],
+  },
+)
 
 const emit = defineEmits<{
+  /** 多选结果，整份数组回传给页面（页面是选中状态的唯一来源）。 */
+  'update:selected': [paths: string[]]
   open: [entry: FileEntry]
   /** 显式“预览”操作，不受 preferPreview 影响。 */
   preview: [entry: FileEntry]
@@ -36,6 +50,49 @@ const emit = defineEmits<{
   /** 点击表头请求切换排序；由页面决定翻转方向并重置页码。 */
   'sort-change': [column: FileSort]
 }>()
+
+const selectedSet = computed(() => new Set(props.selected))
+
+/** 当前页已选中的行数；跨页的选择不会被表头复选框影响。 */
+const selectedOnPage = computed(
+  () => props.items.filter((entry) => selectedSet.value.has(entry.path)).length,
+)
+
+const allSelected = computed(
+  () => props.items.length > 0 && selectedOnPage.value === props.items.length,
+)
+
+/** 部分选中时表头复选框显示为半选。 */
+const partiallySelected = computed(
+  () => selectedOnPage.value > 0 && !allSelected.value,
+)
+
+function isSelected(entry: FileEntry): boolean {
+  return selectedSet.value.has(entry.path)
+}
+
+function toggleSelect(entry: FileEntry): void {
+  const next = new Set(selectedSet.value)
+  if (next.has(entry.path)) {
+    next.delete(entry.path)
+  } else {
+    next.add(entry.path)
+  }
+  emit('update:selected', [...next])
+}
+
+/** 全选 / 取消全选只作用于当前页，上一页的选择保持不动。 */
+function toggleSelectAll(): void {
+  const next = new Set(selectedSet.value)
+  for (const entry of props.items) {
+    if (allSelected.value) {
+      next.delete(entry.path)
+    } else {
+      next.add(entry.path)
+    }
+  }
+  emit('update:selected', [...next])
+}
 
 function open(entry: FileEntry): void {
   emit('open', entry)
@@ -63,8 +120,25 @@ function canPreview(entry: FileEntry): boolean {
 </script>
 
 <template>
-  <div class="file-list" data-testid="file-list">
+  <div
+    class="file-list"
+    :class="{ 'file-list--selectable': props.selectable }"
+    data-testid="file-list"
+  >
     <div class="file-list-header" role="row">
+      <div
+        v-if="props.selectable"
+        class="file-list-header-cell file-list-header-select"
+        role="columnheader"
+      >
+        <el-checkbox
+          :model-value="allSelected"
+          :indeterminate="partiallySelected"
+          :aria-label="allSelected ? '取消全选本页' : '全选本页'"
+          data-testid="select-all"
+          @change="toggleSelectAll"
+        />
+      </div>
       <div
         v-for="column in [
           { key: 'name', label: '名称' },
@@ -104,11 +178,24 @@ function canPreview(entry: FileEntry): boolean {
       v-for="entry in props.items"
       :key="entry.path"
       class="file-row"
+      :class="{ 'file-row--selected': isSelected(entry) }"
       data-testid="file-row"
       :data-name="entry.name"
       :data-kind="entry.kind"
       @click="open(entry)"
     >
+      <div
+        v-if="props.selectable"
+        class="file-select"
+        @click.stop
+      >
+        <el-checkbox
+          :model-value="isSelected(entry)"
+          :aria-label="`选择 ${entry.name}`"
+          data-testid="row-select"
+          @change="toggleSelect(entry)"
+        />
+      </div>
       <div
         class="file-name"
         role="button"
@@ -207,6 +294,35 @@ function canPreview(entry: FileEntry): boolean {
   align-items: center;
   gap: 12px;
   padding: 0 16px;
+}
+
+/* 管理员多选：行首多出一列复选框。 */
+.file-list--selectable .file-list-header,
+.file-list--selectable .file-row {
+  grid-template-columns: 26px minmax(0, 1fr) 170px 100px 110px;
+  gap: 10px;
+}
+
+.file-list-header-select,
+.file-select {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.file-select :deep(.el-checkbox),
+.file-list-header-select :deep(.el-checkbox) {
+  height: auto;
+  margin-right: 0;
+}
+
+.file-row--selected {
+  background: var(--primary-weak);
+}
+
+/* 选中行的底色不能被 hover 覆盖，否则看不出哪些是勾选的。 */
+.file-row--selected:hover {
+  background: var(--primary-weak);
 }
 
 .file-list-header {
@@ -366,6 +482,11 @@ function canPreview(entry: FileEntry): boolean {
   .file-row {
     grid-template-columns: minmax(0, 1fr) auto;
     padding: 8px 12px;
+  }
+
+  /* 多选列的移动端布局：复选框 + 文件名 + 操作菜单。 */
+  .file-list--selectable .file-row {
+    grid-template-columns: 26px minmax(0, 1fr) auto;
   }
 
   .file-size,

@@ -699,6 +699,153 @@ describe('file routes', () => {
     await expect(resolvePath(env, '/note.txt')).resolves.toBeNull()
   })
 
+  it('POST /api/files/batch-delete deletes every selected entry', async () => {
+    await createFolder(env, '/', 'Docs')
+    await makeTextFile('/Docs', 'a.txt', 'a')
+    await makeTextFile('/', 'b.txt', 'b')
+
+    const response = await sendJson('POST', '/api/files/batch-delete', {
+      paths: ['/Docs', '/b.txt'],
+    })
+
+    expect(response.status).toBe(200)
+    await expect(response.json()).resolves.toEqual({
+      deleted: ['/Docs', '/b.txt'],
+      failed: [],
+    })
+    await expect(resolvePath(env, '/Docs')).resolves.toBeNull()
+    await expect(resolvePath(env, '/b.txt')).resolves.toBeNull()
+  })
+
+  it('POST /api/files/batch-delete keeps only the outermost selection', async () => {
+    await createFolder(env, '/', 'Docs')
+    await createFolder(env, '/Docs', 'Notes')
+    await makeTextFile('/Docs/Notes', 'a.txt', 'a')
+
+    const response = await sendJson('POST', '/api/files/batch-delete', {
+      paths: ['/Docs', '/Docs/Notes', '/Docs/Notes/a.txt', '/Docs/Notes/a.txt'],
+    })
+
+    expect(response.status).toBe(200)
+    await expect(response.json()).resolves.toEqual({
+      deleted: ['/Docs'],
+      failed: [],
+    })
+    await expect(resolvePath(env, '/Docs/Notes/a.txt')).resolves.toBeNull()
+  })
+
+  it('POST /api/files/batch-delete reports a missing path and deletes the rest', async () => {
+    await makeTextFile('/', 'a.txt', 'a')
+
+    const response = await sendJson('POST', '/api/files/batch-delete', {
+      paths: ['/nope', '/a.txt'],
+    })
+
+    expect(response.status).toBe(200)
+    await expect(response.json()).resolves.toEqual({
+      deleted: ['/a.txt'],
+      failed: [{ path: '/nope', message: '文件或文件夹不存在' }],
+    })
+  })
+
+  it('POST /api/files/batch-delete rejects the root and malformed bodies', async () => {
+    const root = await sendJson('POST', '/api/files/batch-delete', {
+      paths: ['/', '/a'],
+    })
+    expect(root.status).toBe(400)
+    await expect(root.json()).resolves.toMatchObject({ error: { code: 'ROOT_PROTECTED' } })
+
+    const empty = await sendJson('POST', '/api/files/batch-delete', { paths: [] })
+    expect(empty.status).toBe(400)
+    await expect(empty.json()).resolves.toMatchObject({ error: { code: 'INVALID_BODY' } })
+
+    const notArray = await sendJson('POST', '/api/files/batch-delete', { paths: '/a' })
+    expect(notArray.status).toBe(400)
+
+    const badItem = await sendJson('POST', '/api/files/batch-delete', { paths: ['/a', 1] })
+    expect(badItem.status).toBe(400)
+
+    const tooMany = await sendJson('POST', '/api/files/batch-delete', {
+      paths: Array.from({ length: 501 }, (_, index) => `/f${index}`),
+    })
+    expect(tooMany.status).toBe(400)
+  })
+
+  it('POST /api/files/batch-move moves every selected entry', async () => {
+    await createFolder(env, '/', 'Docs')
+    await makeTextFile('/', 'a.txt', 'a')
+    await createFolder(env, '/', 'Target')
+
+    const response = await sendJson('POST', '/api/files/batch-move', {
+      paths: ['/a.txt', '/Docs'],
+      parentPath: '/Target',
+    })
+
+    expect(response.status).toBe(200)
+    await expect(response.json()).resolves.toEqual({
+      moved: [
+        { from: '/a.txt', to: '/Target/a.txt' },
+        { from: '/Docs', to: '/Target/Docs' },
+      ],
+      failed: [],
+    })
+    await expect(resolvePath(env, '/Target/a.txt')).resolves.toMatchObject({
+      kind: 'file',
+    })
+    await expect(resolvePath(env, '/Target/Docs')).resolves.toMatchObject({
+      kind: 'folder',
+    })
+  })
+
+  it('POST /api/files/batch-move reports per-entry failures', async () => {
+    await createFolder(env, '/', 'Target')
+    await makeTextFile('/', 'a.txt', 'a')
+    await makeTextFile('/Target', 'a.txt', 'existing')
+    await createFolder(env, '/', 'Docs')
+
+    const response = await sendJson('POST', '/api/files/batch-move', {
+      paths: ['/a.txt', '/Docs', '/nope'],
+      parentPath: '/Target',
+    })
+
+    expect(response.status).toBe(200)
+    const body = (await response.json()) as {
+      moved: Array<{ from: string; to: string }>
+      failed: Array<{ path: string; message: string }>
+    }
+    expect(body.moved).toEqual([{ from: '/Docs', to: '/Target/Docs' }])
+    expect(body.failed.map((item) => item.path).sort()).toEqual(['/a.txt', '/nope'])
+    // 冲突的那一条必须原地保留，不能被“移动”掉。
+    await expect(resolvePath(env, '/a.txt')).resolves.toMatchObject({ kind: 'file' })
+  })
+
+  it('POST /api/files/batch-move validates the target folder', async () => {
+    const missing = await sendJson('POST', '/api/files/batch-move', {
+      paths: ['/a'],
+      parentPath: '/nope',
+    })
+    expect(missing.status).toBe(404)
+    await expect(missing.json()).resolves.toMatchObject({ error: { code: 'NOT_FOUND' } })
+
+    await makeTextFile('/', 'a.txt', 'a')
+    const notFolder = await sendJson('POST', '/api/files/batch-move', {
+      paths: ['/a.txt'],
+      parentPath: '/a.txt',
+    })
+    expect(notFolder.status).toBe(400)
+    await expect(notFolder.json()).resolves.toMatchObject({
+      error: { code: 'NOT_A_FOLDER' },
+    })
+
+    const noTarget = await sendJson('POST', '/api/files/batch-move', {
+      paths: ['/a.txt'],
+    })
+    expect(noTarget.status).toBe(400)
+    await expect(noTarget.json()).resolves.toMatchObject({
+      error: { code: 'INVALID_BODY' },
+    })
+  })
+
   it('GET /api/content returns the text and PUT /api/content updates it', async () => {
     const file = await makeTextFile('/', 'note.txt', 'old')
 
@@ -761,6 +908,13 @@ describe('file routes', () => {
       sendJson('POST', '/api/text-file', { parentPath: '/', name: 'x', content: '' }, { auth: false }),
       sendJson('PATCH', '/api/file', { path: '/x', name: 'y' }, { auth: false }),
       SELF.fetch(`${ORIGIN}/api/file?path=/x`, { method: 'DELETE' }),
+      sendJson('POST', '/api/files/batch-delete', { paths: ['/x'] }, { auth: false }),
+      sendJson(
+        'POST',
+        '/api/files/batch-move',
+        { paths: ['/x'], parentPath: '/' },
+        { auth: false },
+      ),
       SELF.fetch(`${ORIGIN}/api/content?path=/x`),
       sendJson('PUT', '/api/content', { path: '/x', content: '', baseUpdatedAt: 0 }, { auth: false }),
     ]
@@ -785,6 +939,18 @@ describe('file routes', () => {
         method: 'DELETE',
         headers: authHeaders({ Origin: 'https://evil.example' }),
       }),
+      sendJson(
+        'POST',
+        '/api/files/batch-delete',
+        { paths: ['/x'] },
+        { origin: 'https://evil.example' },
+      ),
+      sendJson(
+        'POST',
+        '/api/files/batch-move',
+        { paths: ['/x'], parentPath: '/' },
+        { origin: 'https://evil.example' },
+      ),
       sendJson(
         'PUT',
         '/api/content',

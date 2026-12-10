@@ -22,12 +22,18 @@ const zipMocks = vi.hoisted(() => ({
   prepareZipTarget: vi.fn(),
   collectFolderEntries: vi.fn(),
   downloadFolderZip: vi.fn(),
+  prepareSelectionZipTarget: vi.fn(),
+  collectSelectionEntries: vi.fn(),
+  downloadSelectionZip: vi.fn(),
 }))
 
 vi.mock('../../src/client/lib/zip', () => ({
   prepareZipTarget: zipMocks.prepareZipTarget,
   collectFolderEntries: zipMocks.collectFolderEntries,
   downloadFolderZip: zipMocks.downloadFolderZip,
+  prepareSelectionZipTarget: zipMocks.prepareSelectionZipTarget,
+  collectSelectionEntries: zipMocks.collectSelectionEntries,
+  downloadSelectionZip: zipMocks.downloadSelectionZip,
 }))
 
 /** files.test.ts 里挂载过的组件；afterEach 统一卸载，避免页面级监听器串测试。 */
@@ -1143,6 +1149,176 @@ describe('FilesView README and folder zip', () => {
     expect(menuText).toContain('打包下载')
     expect(menuText).not.toContain('取消公开')
     expect(menuText).not.toContain('重命名')
+  })
+})
+
+/* -------------------------------------------------------------------------- */
+/* 批量操作：下载、移动、删除                                                  */
+/* -------------------------------------------------------------------------- */
+
+describe('FilesView batch actions', () => {
+  /** 当前页两项：一个文件 + 一个文件夹，方便验证两种类型的处理差异。 */
+  function batchItems(): FileEntry[] {
+    return [
+      fileEntry({ name: 'a.txt', path: '/a.txt' }),
+      folderEntry({ name: 'sub', path: '/sub' }),
+    ]
+  }
+
+  /** 批量接口由 responder 应答，正常列表仍走默认 mock。 */
+  async function mountBatch(options: MountFilesOptions = {}) {
+    return mountFiles({
+      isAdmin: true,
+      response: listResponse({ items: batchItems(), total: 2 }),
+      responder: (url, init) => {
+        const method = init?.method ?? 'GET'
+        if (url.pathname === '/api/files/batch-delete' && method === 'POST') {
+          const body = JSON.parse(String(init?.body ?? '{}')) as {
+            paths: string[]
+          }
+          return jsonResponse({ deleted: body.paths, failed: [] })
+        }
+        if (url.pathname === '/api/files/batch-move' && method === 'POST') {
+          const body = JSON.parse(String(init?.body ?? '{}')) as {
+            paths: string[]
+            parentPath: string
+          }
+          return jsonResponse({
+            moved: body.paths.map((path) => ({ from: path, to: path })),
+            failed: [],
+          })
+        }
+        return undefined
+      },
+      ...options,
+    })
+  }
+
+  /** 勾选若干行（按当前页顺序的下标）。 */
+  async function selectRows(
+    wrapper: { findAll: (selector: string) => Array<{ setValue: (value: boolean) => Promise<void> }> },
+    indexes: number[],
+  ): Promise<void> {
+    const boxes = wrapper.findAll('[data-testid="row-select"] input')
+    for (const index of indexes) {
+      await boxes[index]?.setValue(true)
+    }
+    await settle()
+  }
+
+  function requestBody(
+    fetchMock: ReturnType<typeof vi.fn>,
+    path: string,
+  ): unknown {
+    const call = fetchMock.mock.calls.find(([input]) => String(input) === path)
+    expect(call).toBeTruthy()
+    return JSON.parse(String((call?.[1] as RequestInit | undefined)?.body))
+  }
+
+  it('shows the batch bar only while rows are selected', async () => {
+    const { wrapper } = await mountBatch()
+
+    // 未选中时不占位置；行首只有管理员能看到复选框。
+    expect(wrapper.find('[data-testid="batch-bar"]').exists()).toBe(false)
+    expect(wrapper.findAll('[data-testid="row-select"]')).toHaveLength(2)
+
+    await selectRows(wrapper, [0, 1])
+    expect(wrapper.get('[data-testid="batch-bar"]').text()).toContain('已选 2 项')
+
+    await wrapper.get('[data-testid="batch-clear"]').trigger('click')
+    await settle()
+    expect(wrapper.find('[data-testid="batch-bar"]').exists()).toBe(false)
+
+    // 表头复选框可以一次勾上当前页。
+    await wrapper.get('[data-testid="select-all"] input').setValue(true)
+    await settle()
+    expect(wrapper.get('[data-testid="batch-bar"]').text()).toContain('已选 2 项')
+  })
+
+  it('hides selection from guests', async () => {
+    const { wrapper } = await mountFiles({
+      isAdmin: false,
+      response: listResponse({ items: batchItems(), total: 2 }),
+    })
+
+    expect(wrapper.findAll('[data-testid="row-select"]')).toHaveLength(0)
+    expect(wrapper.find('[data-testid="select-all"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="batch-bar"]').exists()).toBe(false)
+  })
+
+  it('deletes every selected entry after one confirmation', async () => {
+    const { wrapper, fetchMock } = await mountBatch()
+    await selectRows(wrapper, [0, 1])
+
+    await wrapper.get('[data-testid="batch-delete"]').trigger('click')
+    await settle()
+
+    // 确认框必须说明影响范围，文件夹要提示会连带删除内容。
+    const dialogText = wrapper.text()
+    expect(dialogText).toContain('批量删除确认')
+    expect(dialogText).toContain('a.txt')
+    expect(dialogText).toContain('文件夹内的所有内容都会一起删除')
+
+    await wrapper.get('[data-testid="confirm-submit"]').trigger('click')
+    await settle()
+
+    expect(requestBody(fetchMock, '/api/files/batch-delete')).toEqual({
+      paths: ['/a.txt', '/sub'],
+    })
+    expect(document.body.textContent).toContain('已删除 2 项')
+    expect(wrapper.find('[data-testid="batch-bar"]').exists()).toBe(false)
+  })
+
+  it('moves the selection into the chosen folder', async () => {
+    const { wrapper, fetchMock } = await mountBatch()
+    await selectRows(wrapper, [1])
+
+    await wrapper.get('[data-testid="batch-move"]').trigger('click')
+    await settle()
+
+    // 被移动的文件夹不能在目标树里被选。
+    const self = wrapper.get(
+      '[data-testid="batch-move-select"][data-path="/sub"]',
+    )
+    expect((self.element as HTMLButtonElement).disabled).toBe(true)
+
+    const root = wrapper.get('[data-testid="batch-move-select"][data-path="/"]')
+    await root.trigger('click')
+    await settle()
+
+    await wrapper.get('[data-testid="batch-move-submit"]').trigger('click')
+    await settle()
+
+    expect(requestBody(fetchMock, '/api/files/batch-move')).toEqual({
+      paths: ['/sub'],
+      parentPath: '/',
+    })
+    expect(document.body.textContent).toContain('已移动 1 项')
+  })
+
+  it('downloads the selection as one archive', async () => {
+    zipMocks.prepareSelectionZipTarget.mockReset().mockResolvedValue(null)
+    zipMocks.collectSelectionEntries
+      .mockReset()
+      .mockResolvedValue([fileEntry({ name: 'a.txt', path: '/a.txt' })])
+    zipMocks.downloadSelectionZip.mockReset().mockResolvedValue(undefined)
+
+    const { wrapper } = await mountBatch()
+    await selectRows(wrapper, [0, 1])
+
+    await wrapper.get('[data-testid="batch-download"]').trigger('click')
+    await settle()
+
+    expect(zipMocks.prepareSelectionZipTarget).toHaveBeenCalledTimes(1)
+    const [roots] = zipMocks.prepareSelectionZipTarget.mock
+      .calls[0] as unknown as [FileEntry[]]
+    expect(roots.map((entry) => entry.name)).toEqual(['a.txt', 'sub'])
+    expect(zipMocks.collectSelectionEntries).toHaveBeenCalledWith(
+      roots,
+      expect.any(AbortSignal),
+    )
+    expect(zipMocks.downloadSelectionZip).toHaveBeenCalledTimes(1)
+    expect(document.body.textContent).toContain('打包下载已开始')
   })
 })
 

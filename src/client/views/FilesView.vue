@@ -2,6 +2,8 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type {
+  BatchDeleteResult,
+  BatchMoveResult,
   FileEntry,
   ReadmePosition,
   ResolvedReadmeNote,
@@ -19,10 +21,14 @@ import {
 } from '../lib/preview'
 import {
   collectFolderEntries,
+  collectSelectionEntries,
   downloadFolderZip,
+  downloadSelectionZip,
+  prepareSelectionZipTarget,
   prepareZipTarget,
   type ZipTarget,
 } from '../lib/zip'
+import BatchMoveDialog from '../components/BatchMoveDialog.vue'
 import Breadcrumb from '../components/Breadcrumb.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import EmptyState from '../components/EmptyState.vue'
@@ -402,47 +408,30 @@ onBeforeUnmount(() => {
   resetZipState()
 })
 
-/**
- * 递归收集文件夹内容后交给浏览器端 zip：
- * 有“另存为”能力的浏览器边下载边写盘，其余浏览器受内存上限保护。
- */
-async function zipEntry(entry: FileEntry): Promise<void> {
-  if (entry.kind !== 'folder' || zipping.value) {
-    return
-  }
+/** 把已下载字节换算成百分比；总量未知时退回“文件大小之和”。 */
+function reportZipProgress(done: number, total: number, fallbackTotal: number): void {
+  const basis = total > 0 ? total : fallbackTotal
+  zipProgress.value = basis > 0 ? Math.min(100, (done / basis) * 100) : 0
+}
 
+/**
+ * 统一的“打包下载”外壳：负责进度条、取消、错误提示与状态复位。
+ * `work` 内部只需要完成取数与写入，出错时自己收尾后重新抛出即可。
+ */
+async function performZip(
+  label: string,
+  work: (signal: AbortSignal) => Promise<void>,
+): Promise<void> {
   const controller = new AbortController()
   zipController = controller
   zipping.value = true
   zipProgress.value = 0
-  zipLabel.value = `正在打包「${entry.name}」…`
-  let target: ZipTarget | null = null
+  zipLabel.value = label
 
   try {
-    // 必须在收集目录之前打开保存选择器：大目录可能枚举很久，而浏览器
-    // 只在用户手势的瞬间允许弹出“另存为”。取消选择器时保持安静。
-    target = await prepareZipTarget(entry.path)
-
-    const entries = await collectFolderEntries(entry.path, controller.signal)
-    const fallbackTotal = entries.reduce(
-      (sum, item) =>
-        item.kind === 'file' ? sum + Math.max(0, item.size) : sum,
-      0,
-    )
-
-    await downloadFolderZip(
-      entry.path,
-      entries,
-      (done, total) => {
-        const basis = total > 0 ? total : fallbackTotal
-        zipProgress.value = basis > 0 ? Math.min(100, (done / basis) * 100) : 0
-      },
-      controller.signal,
-      target,
-    )
+    await work(controller.signal)
     showSnackbar('打包下载已开始')
   } catch (caught) {
-    await discardZipTarget(target)
     if (isAbortError(caught)) {
       // 用户取消“另存为”对话框时不打扰；主动点“取消”按钮才提示。
       if (controller.signal.aborted) {
@@ -454,6 +443,43 @@ async function zipEntry(entry: FileEntry): Promise<void> {
   } finally {
     resetZipState()
   }
+}
+
+/**
+ * 递归收集文件夹内容后交给浏览器端 zip：
+ * 有“另存为”能力的浏览器边下载边写盘，其余浏览器受内存上限保护。
+ */
+async function zipEntry(entry: FileEntry): Promise<void> {
+  if (entry.kind !== 'folder' || zipping.value) {
+    return
+  }
+
+  await performZip(`正在打包「${entry.name}」…`, async (signal) => {
+    let target: ZipTarget | null = null
+    try {
+      // 必须在收集目录之前打开保存选择器：大目录可能枚举很久，而浏览器
+      // 只在用户手势的瞬间允许弹出“另存为”。取消选择器时保持安静。
+      target = await prepareZipTarget(entry.path)
+
+      const entries = await collectFolderEntries(entry.path, signal)
+      const fallbackTotal = entries.reduce(
+        (sum, item) =>
+          item.kind === 'file' ? sum + Math.max(0, item.size) : sum,
+        0,
+      )
+
+      await downloadFolderZip(
+        entry.path,
+        entries,
+        (done, total) => reportZipProgress(done, total, fallbackTotal),
+        signal,
+        target,
+      )
+    } catch (caught) {
+      await discardZipTarget(target)
+      throw caught
+    }
+  })
 }
 
 /* -------------------------------------------------------------------------- */
@@ -779,6 +805,175 @@ function parentOf(path: string): string {
 }
 
 /* -------------------------------------------------------------------------- */
+/* 批量操作：多选、批量下载、批量移动、批量删除                                */
+/* -------------------------------------------------------------------------- */
+
+/** 已选中的路径。跨页选择会被保留，切换目录或刷新后自动剔除失效项。 */
+const selectedPaths = ref<string[]>([])
+
+/** 当前页里仍存在的选中项，批量操作只对它们生效。 */
+const selectedEntries = computed<FileEntry[]>(() => {
+  const selected = new Set(selectedPaths.value)
+  return items.value.filter((entry) => selected.has(entry.path))
+})
+
+const selectedCount = computed(() => selectedEntries.value.length)
+
+function handleSelectionChange(paths: string[]): void {
+  selectedPaths.value = paths
+}
+
+function clearSelection(): void {
+  selectedPaths.value = []
+}
+
+// 列表内容变化（翻页、排序、刷新、他人改动）后，剔除已经不存在的选中项。
+watch(
+  () => items.value.map((entry) => entry.path).join('\n'),
+  () => {
+    if (selectedPaths.value.length === 0) {
+      return
+    }
+    const visible = new Set(items.value.map((entry) => entry.path))
+    const kept = selectedPaths.value.filter((path) => visible.has(path))
+    if (kept.length !== selectedPaths.value.length) {
+      selectedPaths.value = kept
+    }
+  },
+)
+
+// 换目录时清空选择：跨目录的批量操作没有意义，也容易误删。
+watch(currentPath, () => clearSelection())
+
+/* -------------------------------- 批量下载 -------------------------------- */
+
+async function downloadSelected(): Promise<void> {
+  const roots = selectedEntries.value
+  if (roots.length === 0 || zipping.value) {
+    return
+  }
+
+  const label =
+    roots.length === 1 ? `正在打包「${roots[0]!.name}」…` : `正在打包 ${roots.length} 项…`
+  await performZip(label, async (signal) => {
+    let target: ZipTarget | null = null
+    try {
+      // 与单文件夹下载一致：必须在用户手势内先打开“另存为”。
+      target = await prepareSelectionZipTarget(roots)
+      const entries = await collectSelectionEntries(roots, signal)
+      const fallbackTotal = entries.reduce(
+        (sum, item) =>
+          item.kind === 'file' ? sum + Math.max(0, item.size) : sum,
+        0,
+      )
+      await downloadSelectionZip(
+        roots,
+        entries,
+        (done, total) => reportZipProgress(done, total, fallbackTotal),
+        signal,
+        target,
+      )
+    } catch (caught) {
+      await discardZipTarget(target)
+      throw caught
+    }
+  })
+}
+
+/* -------------------------------- 批量移动 -------------------------------- */
+
+const batchMoveOpen = ref(false)
+
+const batchMoveLabel = computed(() =>
+  selectedCount.value === 1
+    ? `移动「${selectedEntries.value[0]?.name ?? ''}」`
+    : `批量移动 ${selectedCount.value} 项`,
+)
+
+function openBatchMove(): void {
+  if (selectedCount.value === 0) {
+    return
+  }
+  batchMoveOpen.value = true
+}
+
+function handleBatchMoved(result: BatchMoveResult): void {
+  clearSelection()
+  if (result.failed.length === 0) {
+    showSnackbar(`已移动 ${result.moved.length} 项`)
+  } else {
+    showSnackbar(
+      `已移动 ${result.moved.length} 项，${result.failed.length} 项失败：${result.failed[0]?.message ?? ''}`,
+      'error',
+    )
+  }
+  void refresh()
+}
+
+/* -------------------------------- 批量删除 -------------------------------- */
+
+const batchDeleteOpen = ref(false)
+const batchDeleteLoading = ref(false)
+
+const batchDeleteMessage = computed(() => {
+  const names = selectedEntries.value.map((entry) => `“${entry.name}”`)
+  const hasFolder = selectedEntries.value.some((entry) => entry.kind === 'folder')
+  // 名称太多时只列前几个，避免确认框被撑开。
+  const shown =
+    names.length > 5 ? `${names.slice(0, 5).join('、')} 等 ${names.length} 项` : names.join('、')
+  const suffix = hasFolder ? '文件夹内的所有内容都会一起删除。' : ''
+  return `确定要删除 ${shown} 吗？${suffix}此操作不可撤销。`
+})
+
+function openBatchDelete(): void {
+  if (selectedCount.value === 0) {
+    return
+  }
+  batchDeleteOpen.value = true
+}
+
+async function confirmBatchDelete(): Promise<void> {
+  if (batchDeleteLoading.value) {
+    return
+  }
+  const paths = selectedEntries.value.map((entry) => entry.path)
+  if (paths.length === 0) {
+    return
+  }
+
+  batchDeleteLoading.value = true
+  try {
+    const result = await api.post<BatchDeleteResult>('/api/files/batch-delete', {
+      paths,
+    })
+    batchDeleteOpen.value = false
+    clearSelection()
+
+    if (result.failed.length === 0) {
+      showSnackbar(`已删除 ${result.deleted.length} 项`)
+    } else {
+      showSnackbar(
+        `已删除 ${result.deleted.length} 项，${result.failed.length} 项失败：${result.failed[0]?.message ?? ''}`,
+        'error',
+      )
+    }
+
+    // 当前目录本身或它的祖先被删掉时，先退到最外层被删目录的父目录。
+    const removedAncestor = result.deleted
+      .filter((path) => pathIsUnder(currentPath.value, path))
+      .sort((left, right) => left.length - right.length)[0]
+    if (removedAncestor !== undefined) {
+      await router.push(routeForPath(parentOf(removedAncestor)))
+    }
+    await refresh()
+  } catch (caught) {
+    showSnackbar(describeError(caught, '批量删除失败，请稍后重试'), 'error')
+  } finally {
+    batchDeleteLoading.value = false
+  }
+}
+
+/* -------------------------------------------------------------------------- */
 /* 顶部操作菜单                                                                */
 /* -------------------------------------------------------------------------- */
 
@@ -891,6 +1086,52 @@ function handleUploadCommand(command: string): void {
       </button>
     </div>
 
+    <!-- 批量操作条：有选中项时出现，对当前页选中的条目生效 -->
+    <div
+      v-if="auth.isAdmin && selectedCount > 0"
+      class="batch-bar"
+      data-testid="batch-bar"
+    >
+      <Icon icon="mdi-checkbox-multiple-marked-outline" :size="18" class="batch-icon" />
+      <span class="batch-count num">已选 {{ selectedCount }} 项</span>
+      <div class="spacer" />
+      <el-button
+        size="small"
+        data-testid="batch-download"
+        :loading="zipping"
+        @click="downloadSelected"
+      >
+        <Icon icon="mdi-download-multiple-outline" :size="16" class="btn-icon" />
+        下载所选
+      </el-button>
+      <el-button
+        size="small"
+        data-testid="batch-move"
+        @click="openBatchMove"
+      >
+        <Icon icon="mdi-folder-move-outline" :size="16" class="btn-icon" />
+        移动到…
+      </el-button>
+      <el-button
+        size="small"
+        type="danger"
+        plain
+        data-testid="batch-delete"
+        @click="openBatchDelete"
+      >
+        <Icon icon="mdi-trash-can-outline" :size="16" class="btn-icon" />
+        删除所选
+      </el-button>
+      <button
+        type="button"
+        class="text-btn"
+        data-testid="batch-clear"
+        @click="clearSelection"
+      >
+        取消选择
+      </button>
+    </div>
+
     <!-- 顶部目录说明：显示在文件列表上方 -->
     <ReadmePanel v-if="readmeAt('top')" :note="readmeAt('top')!" />
 
@@ -920,6 +1161,9 @@ function handleUploadCommand(command: string): void {
       :external-viewer="settingsStore.settings.externalViewer"
       :sort="sort"
       :order="order"
+      :selectable="auth.isAdmin"
+      :selected="selectedPaths"
+      @update:selected="handleSelectionChange"
       @sort-change="handleSortChange"
       @open="openEntry"
       @preview="openPreview"
@@ -988,6 +1232,13 @@ function handleUploadCommand(command: string): void {
       @error="handleDialogError"
     />
 
+    <BatchMoveDialog
+      v-model="batchMoveOpen"
+      :entries="selectedEntries"
+      @done="handleBatchMoved"
+      @error="handleDialogError"
+    />
+
     <ShareDialog
       v-if="shareTarget !== null"
       v-model="shareOpen"
@@ -1023,6 +1274,16 @@ function handleUploadCommand(command: string): void {
       confirm-color="error"
       :loading="deleteLoading"
       @confirm="confirmDelete"
+    />
+
+    <ConfirmDialog
+      v-model="batchDeleteOpen"
+      title="批量删除确认"
+      :message="batchDeleteMessage"
+      confirm-text="删除"
+      confirm-color="error"
+      :loading="batchDeleteLoading"
+      @confirm="confirmBatchDelete"
     />
 
     <!-- 打包进度：固定在底部中间，可取消 -->
@@ -1175,6 +1436,29 @@ function handleUploadCommand(command: string): void {
 .total-count {
   font-size: 12px;
   color: var(--text-3);
+}
+
+/* 批量操作条 */
+.batch-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--primary);
+  border-radius: var(--radius-md);
+  background: var(--primary-weak);
+}
+
+.batch-icon {
+  color: var(--primary);
+}
+
+.batch-count {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--primary);
 }
 
 .hidden-input {

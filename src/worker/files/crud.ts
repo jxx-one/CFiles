@@ -439,6 +439,115 @@ export async function deleteEntry(env: Env, path: string): Promise<void> {
   }
 }
 
+/** One item that failed during a batch operation. */
+export interface BatchFailure {
+  path: string
+  message: string
+}
+
+/** Outcome of `deleteEntries`: what went away and what did not. */
+export interface BatchDeleteOutcome {
+  deleted: string[]
+  failed: BatchFailure[]
+}
+
+/** Outcome of `moveEntries`: where each entry ended up, plus failures. */
+export interface BatchMoveOutcome {
+  moved: Array<{ from: string; to: string }>
+  failed: BatchFailure[]
+}
+
+/**
+ * Normalizes, de-duplicates and trims a batch selection to its outermost
+ * entries. A child of another selected path is dropped: deleting or moving the
+ * ancestor already carries it along, and handling it twice would produce a
+ * bogus `NOT_FOUND` (delete) or an unexpected second move.
+ */
+function outermostPaths(paths: string[]): string[] {
+  const unique: string[] = []
+  for (const raw of paths) {
+    const normalized = normalizePath(raw)
+    if (!unique.includes(normalized)) {
+      unique.push(normalized)
+    }
+  }
+  return unique.filter(
+    (candidate) =>
+      !unique.some((other) => other !== candidate && pathIsUnder(candidate, other)),
+  )
+}
+
+/**
+ * Deletes several entries in one request.
+ *
+ * Each path is handled independently, so one bad entry (missing, already gone,
+ * …) never rolls back the rest of the batch: the caller gets back both lists.
+ */
+export async function deleteEntries(
+  env: Env,
+  paths: string[],
+): Promise<BatchDeleteOutcome> {
+  // 根目录永远不能删：整批直接拒绝，而不是只跳过这一项。
+  if (paths.some((path) => normalizePath(path) === '/')) {
+    throw new ApiError('ROOT_PROTECTED', 400, '根目录不能被删除')
+  }
+
+  const outcome: BatchDeleteOutcome = { deleted: [], failed: [] }
+  for (const path of outermostPaths(paths)) {
+    try {
+      await deleteEntry(env, path)
+      outcome.deleted.push(path)
+    } catch (error) {
+      outcome.failed.push({
+        path,
+        message: error instanceof ApiError ? error.message : '删除失败',
+      })
+    }
+  }
+
+  return outcome
+}
+
+/**
+ * Moves several entries into one target folder.
+ *
+ * The target is validated once up front (a missing or non-folder target is a
+ * request-level error), then every path is moved on its own so a single name
+ * conflict does not roll back the others.
+ */
+export async function moveEntries(
+  env: Env,
+  paths: string[],
+  parentPath: string,
+): Promise<BatchMoveOutcome> {
+  if (paths.some((path) => normalizePath(path) === '/')) {
+    throw new ApiError('ROOT_PROTECTED', 400, '根目录不能被移动')
+  }
+
+  const target = await resolvePath(env, parentPath)
+  if (target === null) {
+    throw new ApiError('NOT_FOUND', 404, '目标文件夹不存在')
+  }
+  if (target.kind !== 'folder') {
+    throw new ApiError('NOT_A_FOLDER', 400, '目标路径不是文件夹')
+  }
+
+  const outcome: BatchMoveOutcome = { moved: [], failed: [] }
+  for (const path of outermostPaths(paths)) {
+    try {
+      const entry = await moveEntry(env, path, target.path)
+      outcome.moved.push({ from: path, to: entry.path })
+    } catch (error) {
+      outcome.failed.push({
+        path,
+        message: error instanceof ApiError ? error.message : '移动失败',
+      })
+    }
+  }
+
+  return outcome
+}
+
 /** Toggles the public flag on a non-root folder. Files are rejected. */
 export async function setFolderPublic(
   env: Env,
