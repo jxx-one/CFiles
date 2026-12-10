@@ -649,3 +649,114 @@ describe('POST /api/token', () => {
     await expect(notAFile.json()).resolves.toMatchObject({ error: { code: 'NOT_A_FILE' } })
   })
 })
+
+describe('download accounting', () => {
+  interface DownloadRow {
+    path: string
+    size: number
+    ip: string
+    source: string
+  }
+
+  /** 读取下载记录，按写入顺序返回。 */
+  async function downloadRows(): Promise<DownloadRow[]> {
+    const result = await env.CFILES_DB.prepare(
+      'SELECT path, size, ip, source FROM download_records ORDER BY at ASC, rowid ASC',
+    ).all<DownloadRow>()
+    return result.results
+  }
+
+  /**
+   * 一个 41MB 文件被拆成多个 Range 请求下载时，统计必须只算实际发出的字节，
+   * 并把同一次下载合并成一条记录。修复前每个分片都按整个文件大小记一行，
+   * 77 个分片会把 41MB 记成 3.1GB。
+   */
+  it('counts transferred bytes for ranged requests and merges one session', async () => {
+    const folder = await makePublicFolder('big')
+    const payload = new Uint8Array(3 * 1024 * 1024).fill(7)
+    await putFile(folder.id, '/big', 'archive.zip', payload, 'application/zip')
+
+    const chunk = 1024 * 1024
+    for (let start = 0; start < payload.byteLength; start += chunk) {
+      const end = Math.min(start + chunk - 1, payload.byteLength - 1)
+      const response = await get('/big/archive.zip?download=1', {
+        headers: { Range: `bytes=${start}-${end}` },
+      })
+      expect(response.status).toBe(206)
+      await response.arrayBuffer()
+    }
+
+    const rows = await downloadRows()
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ path: '/big/archive.zip', source: 'web' })
+    expect(rows[0]?.size).toBe(payload.byteLength)
+  })
+
+  it('records a full download once at its real size', async () => {
+    const folder = await makePublicFolder('one')
+    await putFile(folder.id, '/one', 'doc.zip', '0123456789', 'application/zip')
+
+    const response = await get('/one/doc.zip?download=1')
+    expect(response.status).toBe(200)
+    expect(await response.text()).toBe('0123456789')
+
+    const rows = await downloadRows()
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ path: '/one/doc.zip', size: 10, source: 'web' })
+  })
+
+  it('marks Basic-auth downloads as WebDAV and merges their ranges too', async () => {
+    const folder = await createFolder(env, '/', 'dav')
+    await setFolderPublic(env, '/dav', true)
+    await putFile(folder.id, '/dav', 'backup.zip', '0123456789', 'application/zip')
+
+    for (const range of ['bytes=0-4', 'bytes=5-9']) {
+      const response = await get('/dav/backup.zip', {
+        headers: { Range: range, Authorization: basicAuthHeader() },
+      })
+      expect(response.status).toBe(206)
+      await response.arrayBuffer()
+    }
+
+    const rows = await downloadRows()
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ path: '/dav/backup.zip', size: 10, source: 'webdav' })
+  })
+
+  it('does not count inline previews or HEAD probes', async () => {
+    const folder = await makePublicFolder('view')
+    await putFile(folder.id, '/view', 'photo.png', new Uint8Array([1, 2, 3]), 'image/png')
+
+    const inline = await get('/view/photo.png')
+    expect(inline.status).toBe(200)
+    expect(inline.headers.get('content-disposition')).toMatch(/^inline;/)
+    await inline.arrayBuffer()
+
+    await get('/view/photo.png', { method: 'HEAD' })
+
+    expect(await downloadRows()).toHaveLength(0)
+  })
+
+  it('keeps a later session in a separate row once the merge window passes', async () => {
+    const folder = await makePublicFolder('again')
+    await putFile(folder.id, '/again', 'again.zip', '0123456789', 'application/zip')
+
+    const { recordDownload } = await import('../../src/worker/insights')
+    const now = Date.now()
+    const base = {
+      path: '/again/again.zip',
+      name: 'again.zip',
+      size: 4,
+      ip: '203.0.113.7',
+      source: 'webdav' as const,
+    }
+    await recordDownload(env, { ...base, at: now })
+    await recordDownload(env, { ...base, at: now + 30_000 })
+    await recordDownload(env, { ...base, at: now + 5 * 60_000 })
+
+    const rows = await downloadRows()
+    expect(rows).toHaveLength(2)
+    expect(rows[0]?.size).toBe(8)
+    expect(rows[1]?.size).toBe(4)
+  })
+})

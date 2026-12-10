@@ -239,7 +239,7 @@ defineExpose({ reload: load })
       </div>
 
       <p class="foot-note">
-        只统计以附件形式下载的请求（网页端下载、WebDAV 取文件、token 直链），在线预览不计入。
+        只统计以附件形式下载的请求（网页端下载、WebDAV 取文件、token 直链），在线预览不计入；流量按实际传输字节累加，断点续传的多个分片会合并成一次下载。
       </p>
     </template>
   </section>

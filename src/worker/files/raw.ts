@@ -290,7 +290,10 @@ async function isReadable(c: AppContext, env: Env, entry: EntryRecord): Promise<
  * 用于总览页的下载统计，不影响任何授权判断。
  */
 function downloadSource(c: AppContext): 'web' | 'webdav' | 'token' {
-  if (c.req.header('authorization') !== null) {
+  // Hono 的 `header()` 在没有该头时返回 `undefined`（不是 `null`），按 null 判断
+  // 会把所有下载都算成 WebDAV。
+  const authorization = c.req.header('authorization')
+  if (authorization !== undefined && authorization.trim() !== '') {
     return 'webdav'
   }
   const token = c.req.query('token')
@@ -298,6 +301,18 @@ function downloadSource(c: AppContext): 'web' | 'webdav' | 'token' {
     return 'token'
   }
   return 'web'
+}
+
+/**
+ * 是否把这次请求计入下载统计。
+ *
+ * WebDAV 客户端永远不会带 `?download=1`，但它们拉取文件就是货真价实的
+ * 下载，所以 Basic 认证的请求一律计入；网页端仍然只在显式下载
+ * （`?download=1`）或主动内容被强制下载时才计入，避免图片/PDF 预览把
+ * 流量算进去。token 直链常用作图片预览，同样只在强制下载时计入。
+ */
+function countsAsDownload(c: AppContext, forceDownload: boolean): boolean {
+  return forceDownload || downloadSource(c) === 'webdav'
 }
 
 /** Serves one file with Range, conditional and HEAD support. */
@@ -384,13 +399,16 @@ async function serveFile(
     })
   }
 
-  // 只有真正以附件形式下载时才计入下载统计：预览（inline）不算下载，
-  // HEAD 探测也不算。写入失败不影响本次响应。
-  if (forceDownload) {
+  // 只有真正的下载才计入统计：网页端预览（inline）、token 直链的图片预览、
+  // HEAD 探测都不算。计入的是本次响应真实写出的字节数，Range 请求只算这
+  // 一段，否则一个 41MB 文件被拆成 76 段就会记成 3.1GB。写入失败不影响
+  // 本次响应。
+  if (countsAsDownload(c, forceDownload)) {
+    const transferred = range === null ? size : range.end - range.start + 1
     await recordDownload(env, {
       path: entry.path,
       name: entry.name,
-      size,
+      size: transferred,
       ip: clientIp(c),
       source: downloadSource(c),
     })

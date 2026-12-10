@@ -260,7 +260,23 @@ export async function recordLogin(
   }
 }
 
-/** 记录一次下载。同样尽力而为，失败不影响文件下载。 */
+/**
+ * 同一客户端对同一文件的续传合并窗口（毫秒）。
+ *
+ * 大文件下载经常被拆成很多 Range 请求：WebDAV 客户端的分段读取、浏览器
+ * 断点续传、下载器的多线程分块。这些请求属于同一次下载，如果每个请求都
+ * 单独记一行、并按整个文件大小累加，统计出来的流量会成倍虚高。
+ * 只要距离上一条记录不超过这个窗口，就把字节数累加到同一条记录上。
+ */
+export const DOWNLOAD_MERGE_WINDOW_MS = 120_000
+
+/**
+ * 记录一次下载（实际写出的字节数）。同样尽力而为，失败不影响文件下载。
+ *
+ * `size` 是这次请求真正传输的字节数，不是文件总大小：Range 请求只算
+ * `end - start + 1`。同一次下载的后续 Range 请求在合并窗口内累加到上一条
+ * 记录，所以「下载次数」等于下载会话数，而不是 HTTP 请求数。
+ */
 export async function recordDownload(
   env: Env,
   input: {
@@ -273,17 +289,43 @@ export async function recordDownload(
   },
 ): Promise<void> {
   try {
-    await getDb(env)
-      .insert(downloadRecords)
-      .values({
+    const db = getDb(env)
+    const at = input.at ?? Date.now()
+    const bytes = Number.isFinite(input.size) ? Math.max(0, Math.trunc(input.size)) : 0
+
+    const recent = await db
+      .select({ id: downloadRecords.id })
+      .from(downloadRecords)
+      .where(
+        and(
+          eq(downloadRecords.path, input.path),
+          eq(downloadRecords.ip, input.ip),
+          eq(downloadRecords.source, input.source),
+          gte(downloadRecords.at, at - DOWNLOAD_MERGE_WINDOW_MS),
+        ),
+      )
+      .orderBy(desc(downloadRecords.at))
+      .limit(1)
+      .get()
+
+    if (recent !== undefined) {
+      // 用 SQL 自增而不是读改写，并发 Range 请求不会互相覆盖。
+      await db
+        .update(downloadRecords)
+        .set({ at, size: sql`${downloadRecords.size} + ${bytes}` })
+        .where(eq(downloadRecords.id, recent.id))
+    } else {
+      await db.insert(downloadRecords).values({
         id: newId(),
-        at: input.at ?? Date.now(),
+        at,
         path: input.path,
         name: input.name,
-        size: Number.isFinite(input.size) ? Math.max(0, Math.trunc(input.size)) : 0,
+        size: bytes,
         ip: input.ip,
         source: input.source,
       })
+    }
+
     await maybePruneAnalytics(env)
   } catch {
     // 同上：统计数据缺失比下载失败轻得多。
