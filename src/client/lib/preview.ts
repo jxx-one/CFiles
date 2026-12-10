@@ -650,6 +650,41 @@ function sanitizeMarkdownFallback(html: string): string {
 }
 
 /**
+ * 渲染页脚这类“管理员填写的富文本”。
+ *
+ * 页脚允许写简单 HTML（例如 `<p align="center">` 居中），所以这里不做 Markdown
+ * 转换，只做白名单清洗：保留常见排版标签和 `align`/`href`/`target`/`rel`，
+ * 脚本、样式、事件属性和危险链接协议一律去掉，返回值可以安全 `v-html`。
+ */
+export function renderFooter(source: string): string {
+  const trimmed = source.trim()
+  if (trimmed === '') {
+    return ''
+  }
+
+  const sanitized = USE_DOMPURIFY
+    ? String(
+        DOMPurify.sanitize(trimmed, {
+          FORBID_TAGS: [
+            'script', 'style', 'iframe', 'object', 'embed', 'form',
+            'link', 'meta', 'base',
+          ],
+          ALLOWED_ATTR: ['align', 'href', 'target', 'rel', 'title'],
+        }),
+      )
+    : sanitizeMarkdownFallback(trimmed)
+
+  // 新窗口打开的链接补 rel，避免 tabnabbing。
+  return sanitized.replace(
+    /<a\b([^>]*?)\btarget\s*=\s*["']?_blank["']?([^>]*)>/gi,
+    (match, before: string, after: string) =>
+      /\brel\s*=/.test(match)
+        ? match
+        : `<a${before}target="_blank" rel="noopener noreferrer"${after}>`,
+  )
+}
+
+/**
  * 渲染 Markdown：KaTeX 数学公式 + marked + DOMPurify 清洗。
  * 返回的 HTML 已经移除脚本和事件处理器，可以安全地 `v-html`。
  */

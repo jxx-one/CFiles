@@ -291,6 +291,10 @@ function submit(): void {
             maxlength="2000"
             show-word-limit
           />
+          <p class="field-hint">
+            支持简单 HTML，例如 &lt;p align="center"&gt;✨ 云窝窝 · Made with ❤️ &amp; ☕ ✨&lt;/p&gt;；
+            脚本与样式会被自动清除
+          </p>
           <p v-if="errors.footer" class="field-error">{{ errors.footer }}</p>
         </div>
 

@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import Icon from '../components/ui/Icon.vue'
+import { renderFooter } from '../lib/preview'
 import { useAuthStore } from '../stores/auth'
 import { useSettingsStore } from '../stores/settings'
 import { useTheme } from '../theme'
@@ -13,6 +14,8 @@ const { mode, cycle, isDark } = useTheme()
 
 const siteTitle = computed(() => settingsStore.effective.title || '云窝窝')
 const footer = computed(() => settingsStore.effective.footer)
+/** 页脚允许写简单 HTML（居中段落等），渲染前做白名单清洗。 */
+const footerHtml = computed(() => renderFooter(footer.value))
 
 const logoUrl = computed(() => {
   const logo = settingsStore.effective.logo
@@ -99,7 +102,8 @@ function submitSearch(): void {
     </main>
 
     <footer v-if="footer" class="guest-footer">
-      <span class="footer-text">{{ footer }}</span>
+      <!-- 页脚允许写居中段落这类简单 HTML；renderFooter 已做白名单清洗。 -->
+      <div class="footer-text" data-testid="site-footer" v-html="footerHtml" />
     </footer>
   </div>
 </template>
@@ -253,10 +257,30 @@ function submitSearch(): void {
   background: var(--bg-card);
   color: var(--text-3);
   font-size: 12px;
+  text-align: center;
 }
 
 .footer-text {
-  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* 页脚允许简单 HTML：抹掉段落默认外边距，链接跟随主题色。 */
+.footer-text :deep(p) {
+  margin: 0;
+}
+
+.footer-text :deep(a) {
+  color: var(--primary);
+  text-decoration: none;
+}
+
+.footer-text :deep(a:hover) {
+  text-decoration: underline;
+}
+
+.footer-text :deep(img) {
+  max-height: 20px;
+  vertical-align: -4px;
 }
 
 @media (max-width: 599px) {

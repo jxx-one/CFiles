@@ -629,3 +629,32 @@ describe('TextEditorDialog', () => {
     expect(String(errors?.[0]?.[0])).toContain('服务器繁忙')
   })
 })
+
+describe('renderFooter', () => {
+  it('keeps simple layout HTML such as a centred paragraph', async () => {
+    const { renderFooter } = await import('../../src/client/lib/preview')
+
+    const html = renderFooter('<p align="center">✨ 云窝窝 · Made with ❤️ & ☕ ✨</p>')
+
+    expect(html).toContain('align="center"')
+    expect(html).toContain('云窝窝')
+    expect(html).toContain('❤️')
+  })
+
+  it('strips scripts, event handlers and javascript: links', async () => {
+    const { renderFooter } = await import('../../src/client/lib/preview')
+
+    const html = renderFooter(
+      '<p onclick="alert(1)">hi</p><script>alert(2)</script><a href="javascript:alert(3)">x</a>',
+    )
+
+    expect(html).not.toContain('onclick')
+    expect(html).not.toContain('<script')
+    expect(html).not.toContain('javascript:')
+  })
+
+  it('returns an empty string for blank input', async () => {
+    const { renderFooter } = await import('../../src/client/lib/preview')
+    expect(renderFooter('   ')).toBe('')
+  })
+})

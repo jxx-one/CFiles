@@ -4,6 +4,7 @@ import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory } from 'vue-router'
 import { createAppRouter } from '../../src/client/router'
 import { useAuthStore } from '../../src/client/stores/auth'
+import { useSettingsStore } from '../../src/client/stores/settings'
 import AppShell from '../../src/client/layouts/AppShell.vue'
 import GuestLayout from '../../src/client/layouts/GuestLayout.vue'
 import LoginView from '../../src/client/views/LoginView.vue'
@@ -361,5 +362,31 @@ describe('layouts', () => {
       .findAll('a')
       .find((link) => link.text().includes('云窝窝'))
     expect(brand?.attributes('href')).toBe('/')
+  })
+
+  it('GuestLayout renders the footer as HTML instead of escaping the tags', async () => {
+    const pinia = createPinia()
+    const settings = useSettingsStore(pinia)
+    settings.apply({
+      ...settings.settings,
+      footer: '<p align="center">✨ 云窝窝 · Made with ❤️ &amp; ☕ ✨</p>',
+    })
+
+    const router = createAppRouter(pinia, createMemoryHistory())
+    await router.push('/')
+    await router.isReady()
+
+    const wrapper = mount(GuestLayout, {
+      slots: { default: '<div>content</div>' },
+      global: { plugins: [pinia, router] },
+    })
+    await flushPromises()
+
+    const footer = wrapper.find('[data-testid="site-footer"]')
+    expect(footer.exists()).toBe(true)
+    // 标签被渲染成元素，而不是以文本形式显示出来。
+    expect(footer.html()).toContain('<p align="center">')
+    expect(footer.text()).toContain('✨ 云窝窝 · Made with ❤️ & ☕ ✨')
+    expect(footer.text()).not.toContain('<p')
   })
 })
