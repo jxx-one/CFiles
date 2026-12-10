@@ -97,7 +97,6 @@ function listResponse(overrides: Partial<ListResponse> = {}): ListResponse {
     total: 0,
     page: 1,
     pageSize: 100,
-    readme: null,
     ...overrides,
   }
 }
@@ -978,19 +977,29 @@ describe('FilesView previews and editor', () => {
 /* -------------------------------------------------------------------------- */
 
 describe('FilesView README and folder zip', () => {
-  it('renders the directory README above the file list', async () => {
+  it('renders the directory note below the path bar', async () => {
     const { wrapper } = await mountFiles({
-      response: listResponse({
-        readme: { name: 'README.md', path: '/README.md' },
-      }),
+      response: listResponse(),
       responder: (url) =>
-        url.pathname === '/README.md'
-          ? textResponse('# 目录说明')
+        url.pathname === '/api/readme-note'
+          ? jsonResponse({
+              note: {
+                id: 'note-1',
+                path: '/',
+                name: '/',
+                content: '# 目录说明\n\n正文',
+                recursive: false,
+                createdAt: 0,
+                updatedAt: 0,
+                sourcePath: '/',
+              },
+            })
           : undefined,
     })
     await settle()
 
     expect(wrapper.text()).toContain('目录说明')
+    expect(wrapper.text()).toContain('正文')
     expect(wrapper.find('[data-testid="readme-panel"]').exists()).toBe(true)
   })
 

@@ -70,7 +70,6 @@ function listResponse(overrides: Partial<ListResponse> = {}): ListResponse {
     total: 0,
     page: 1,
     pageSize: 500,
-    readme: null,
     ...overrides,
   }
 }

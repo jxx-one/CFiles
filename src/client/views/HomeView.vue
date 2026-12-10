@@ -1,14 +1,19 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { defineAsyncComponent, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import type { FileEntry } from '../../shared/types'
 import { api } from '../api/client'
 import { useAuthStore } from '../stores/auth'
 import { encodeEntryPath } from '../lib/path'
-import DashboardView from './DashboardView.vue'
 import PublicDirsView from './PublicDirsView.vue'
 import EmptyState from '../components/EmptyState.vue'
 import LoadingSkeleton from '../components/LoadingSkeleton.vue'
+
+/**
+ * 仪表盘只给管理员看，单独拆包：访客打开首页时不必为 ECharts、登录记录表、
+ * 下载统计这些管理端组件付下载体积，也不会拖慢登录后的首次跳转。
+ */
+const DashboardView = defineAsyncComponent(() => import('./DashboardView.vue'))
 
 /**
  * 首页按角色分流：管理员看到仪表盘；访客不再先看公开目录列表，

@@ -15,6 +15,20 @@
       "when": 1796270336245,
       "tag": "0001_seed_root",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796870173218,
+      "tag": "0002_sparkling_carnage",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1796877563690,
+      "tag": "0003_boring_mentallo",
+      "breakpoints": true
     }
   ]
 }

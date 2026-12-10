@@ -19,7 +19,17 @@ const migrationSql = Object.entries(migrationModules)
   .map(([, sql]) => sql)
 
 /** Tables in the schema, listed children-first so DROP order is safe. */
-const TABLES = ['upload_parts', 'uploads', 'dav_locks', 'settings', 'files'] as const
+const TABLES = [
+  'upload_parts',
+  'uploads',
+  'dav_locks',
+  'settings',
+  'files',
+  'shares',
+  'login_records',
+  'download_records',
+  'readme_notes',
+] as const
 
 /**
  * Drops every application table, re-applies all migrations in order (which

@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import type { FileEntry } from '../../shared/types'
 import { api, ApiError } from '../api/client'
+import { createShare } from '../api/dashboard'
 import { encodeEntryPath } from '../lib/path'
 import { formatDate } from '../lib/format'
 import Icon from './ui/Icon.vue'
@@ -79,6 +80,25 @@ async function copyText(text: string, warning = ''): Promise<void> {
   }
 }
 
+/**
+ * 复制公开链接时顺手记一次分享，总览页的“分享总数”才有数据。
+ *
+ * 复制用的是本地拼出来的自然路径（和以前一致，不等网络）；分享上报在后台
+ * 进行，失败了也不影响复制和提示。
+ */
+function copyPublicLink(): void {
+  void copyText(naturalLink.value)
+  void recordPublicShare(props.entry.path)
+}
+
+async function recordPublicShare(path: string): Promise<void> {
+  try {
+    await createShare(path, 'public')
+  } catch {
+    // 统计上报失败不影响复制，也不该弹错误。
+  }
+}
+
 async function generateToken(): Promise<void> {
   if (generating.value) {
     return
@@ -134,7 +154,7 @@ function copyAdminFolderLink(): void {
           class="copy-btn"
           aria-label="复制公开链接"
           data-testid="copy-natural"
-          @click="copyText(naturalLink)"
+          @click="copyPublicLink"
         >
           <Icon icon="mdi-content-copy" :size="16" />
         </button>

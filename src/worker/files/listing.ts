@@ -16,9 +16,6 @@ import { getSiteSettings } from '../settings'
 import { resolvePath, type EntryRecord } from './crud'
 import { joinPath, makeNameKey, normalizePath, pathSegments } from './paths'
 
-/** README candidates, in display priority order (nameKey is lowercase). */
-const README_NAME_KEYS = ['readme.md', 'readme.txt', 'readme'] as const
-
 /** Guests search at most this many raw rows before permission filtering. */
 const GUEST_SEARCH_LIMIT = 1000
 
@@ -433,7 +430,6 @@ export async function listDirectory(
       total: roots.length,
       page,
       pageSize,
-      readme: null,
     }
   }
 
@@ -442,7 +438,7 @@ export async function listDirectory(
     sort === 'name' ? files.nameKey : sort === 'size' ? files.size : files.updatedAt
   const sortDirection = order === 'desc' ? desc(sortColumn) : asc(sortColumn)
 
-  const [rows, countRows, readmeRows, ancestry] = await Promise.all([
+  const [rows, countRows, ancestry] = await Promise.all([
     db
       .select()
       .from(files)
@@ -452,17 +448,6 @@ export async function listDirectory(
       .offset(offset)
       .all(),
     db.select({ value: count() }).from(files).where(eq(files.parentId, directory.id)),
-    db
-      .select({ name: files.name, nameKey: files.nameKey })
-      .from(files)
-      .where(
-        and(
-          eq(files.parentId, directory.id),
-          inArray(files.nameKey, [...README_NAME_KEYS]),
-          eq(files.kind, 'file'),
-        ),
-      )
-      .all(),
     walkAncestry(env, directory),
   ])
 
@@ -484,16 +469,6 @@ export async function listDirectory(
       publicRoot === null || publicRoot === '/' ? 0 : pathSegments(publicRoot).length - 1
   }
 
-  // README.md 优先于 README.txt，再优先于无扩展名的 README；大小写由
-  // nameKey 统一处理，文件夹永远不会被当成 README。
-  const readmeRow = README_NAME_KEYS.map((nameKey) =>
-    readmeRows.find((row) => row.nameKey === nameKey),
-  ).find((row) => row !== undefined)
-  const readme =
-    readmeRow === undefined
-      ? null
-      : { name: readmeRow.name, path: joinPath(directory.path, readmeRow.name) }
-
   return {
     path: directory.path,
     breadcrumb: buildBreadcrumb(directory.path, breadcrumbStart),
@@ -502,7 +477,6 @@ export async function listDirectory(
     total: countRows[0]?.value ?? 0,
     page,
     pageSize,
-    readme,
   }
 }
 

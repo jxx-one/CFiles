@@ -297,7 +297,10 @@ describe('settings store', () => {
 async function mountForm(settings: SiteSettings = cloneSettings()) {
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [{ path: '/', component: { template: '<div />' } }],
+    routes: [
+      { path: '/', component: { template: '<div />' } },
+      { path: '/readmes', component: { template: '<div />' } },
+    ],
   })
   await router.push('/')
   await router.isReady()
@@ -391,5 +394,16 @@ describe('SettingsForm', () => {
     await wrapper.get('[data-testid="reset"]').trigger('click')
 
     expect(wrapper.emitted('reset')).toHaveLength(1)
+  })
+
+  it('saves the directory README switch with the rest of the settings', async () => {
+    const wrapper = await mountForm()
+
+    await wrapper.get('[data-testid="readmeEnabled"]').trigger('click')
+    await flushPromises()
+
+    await wrapper.get('[data-testid="save"]').trigger('click')
+    const payload = wrapper.emitted('save')?.[0]?.[0] as SiteSettings
+    expect(payload.readme.enabled).toBe(false)
   })
 })

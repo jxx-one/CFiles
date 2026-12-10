@@ -42,8 +42,6 @@ export function useFiles(path: MaybeRefOrGetter<string>) {
   const items = ref<FileEntry[]>([])
   const breadcrumb = ref<BreadcrumbItem[]>([])
   const publicRoot = ref<string | null>(null)
-  /** 当前目录里的 README（由后端判定），供页面在列表上方展示。 */
-  const readme = ref<BreadcrumbItem | null>(null)
   const total = ref(0)
   const page = ref(1)
   const sort = ref<FileSort>('name')
@@ -82,7 +80,6 @@ export function useFiles(path: MaybeRefOrGetter<string>) {
       items.value = response.items
       breadcrumb.value = response.breadcrumb
       publicRoot.value = response.publicRoot
-      readme.value = response.readme
       total.value = response.total
       page.value = response.page
     } catch (caught) {
@@ -91,7 +88,6 @@ export function useFiles(path: MaybeRefOrGetter<string>) {
       }
       items.value = []
       breadcrumb.value = []
-      readme.value = null
       total.value = 0
       error.value = errorMessage(caught)
     } finally {
@@ -131,7 +127,6 @@ export function useFiles(path: MaybeRefOrGetter<string>) {
     items,
     breadcrumb,
     publicRoot,
-    readme,
     total,
     page,
     pageSize,

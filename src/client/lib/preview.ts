@@ -489,13 +489,11 @@ function replaceMath(source: string): string {
     .join('')
 }
 
-/** 把 Markdown 里的相对链接解析为同目录下的自然路径。 */
-function resolveRelativeUrls(html: string, basePath: string): string {
+/** 把 Markdown 里的相对链接解析为 `directory` 下的自然路径。 */
+function resolveRelativeUrls(html: string, directory: string): string {
   if (typeof DOMParser === 'undefined') {
     return html
   }
-  // `basePath` 是 Markdown 文件的完整路径；只在这里取一次目录。
-  const directory = basePath.slice(0, basePath.lastIndexOf('/')) || '/'
   const document = new DOMParser().parseFromString(
     `<div>${html}</div>`,
     'text/html',
@@ -551,6 +549,11 @@ function resolveRelativeUrls(html: string, basePath: string): string {
 export interface RenderMarkdownOptions {
   /** 当前 Markdown 文件的完整路径（例如 `/docs/notes.md`），用于解析相对图片/链接。 */
   basePath?: string
+  /**
+   * 直接指定“基准目录”（例如目录说明挂载的目录 `/docs`）。
+   * 与 `basePath` 二选一，优先使用 `baseDir`。
+   */
+  baseDir?: string
 }
 
 /**
@@ -668,8 +671,13 @@ export function renderMarkdown(
       )
     : sanitizeMarkdownFallback(raw)
 
+  if (options.baseDir !== undefined) {
+    return resolveRelativeUrls(sanitized, options.baseDir)
+  }
   if (options.basePath !== undefined) {
-    return resolveRelativeUrls(sanitized, options.basePath)
+    // `basePath` 是 Markdown 文件的完整路径；取它的所在目录。
+    const directory = options.basePath.slice(0, options.basePath.lastIndexOf('/')) || '/'
+    return resolveRelativeUrls(sanitized, directory)
   }
   return sanitized
 }

@@ -70,6 +70,7 @@ interface SettingsErrors {
   uploadThresholdMiB?: string
   maxFileSizeGiB?: string
   zipMemoryLimitMiB?: string
+  analyticsRetentionDays?: string
   glassAppbar?: string
   glassFilelist?: string
   glassPreview?: string
@@ -116,6 +117,7 @@ function validateInteger(value: number, label: string, min: number, max: number)
   }
   return ''
 }
+
 
 function validateSettings(settings: SiteSettings): SettingsErrors {
   const errors: SettingsErrors = {}
@@ -190,6 +192,15 @@ function validateSettings(settings: SiteSettings): SettingsErrors {
   if (zipMemory) {
     errors.zipMemoryLimitMiB = zipMemory
   }
+  const retention = validateInteger(
+    settings.analyticsRetentionDays,
+    '运营数据保留天数',
+    1,
+    365,
+  )
+  if (retention) {
+    errors.analyticsRetentionDays = retention
+  }
 
   const glassAppbar = validateInteger(settings.glassmorphism.appbar, '顶栏毛玻璃', 0, 100)
   if (glassAppbar) {
@@ -233,6 +244,7 @@ type NumericField =
   | 'uploadThresholdMiB'
   | 'maxFileSizeGiB'
   | 'zipMemoryLimitMiB'
+  | 'analyticsRetentionDays'
 
 /** 数字输入框在清空时会传空字符串，这里统一转成 number/NaN 交给校验。 */
 function setNumber(field: NumericField, value: string | number | null): void {
@@ -483,6 +495,25 @@ function submit(): void {
           <p v-if="errors.zipMemoryLimitMiB" class="field-error">{{ errors.zipMemoryLimitMiB }}</p>
         </div>
 
+        <div class="field span-3">
+          <label class="label" for="set-retention">运营数据保留天数</label>
+          <el-input-number
+            id="set-retention"
+            :model-value="draft.analyticsRetentionDays"
+            data-testid="analyticsRetentionDays"
+            :min="1"
+            :max="365"
+            :step="1"
+            controls-position="right"
+            style="width: 100%"
+            @update:model-value="setNumber('analyticsRetentionDays', $event)"
+          />
+          <p class="field-hint">登录记录与下载记录超过该天数会被自动清理（1–365 天）</p>
+          <p v-if="errors.analyticsRetentionDays" class="field-error">
+            {{ errors.analyticsRetentionDays }}
+          </p>
+        </div>
+
         <div class="field span-3 switch-field">
           <div class="switch-copy">
             <span class="label">优先在线预览</span>
@@ -497,6 +528,35 @@ function submit(): void {
             <span class="switch-hint">Office、draw.io、Photopea 等第三方预览</span>
           </div>
           <el-switch v-model="draft.externalViewer" data-testid="externalViewer" />
+        </div>
+      </div>
+    </section>
+
+    <!-- 目录说明 -->
+    <section class="card">
+      <div class="card-head">
+        <h2>目录说明</h2>
+        <span class="head-note">浏览目录时渲染在文件列表下方</span>
+      </div>
+
+      <div class="form-grid">
+        <div class="field span-6 switch-field">
+          <div class="switch-copy">
+            <span class="label">渲染目录说明</span>
+            <span class="switch-hint">在目录页的文件列表下方按 Markdown 展示后台维护的说明</span>
+          </div>
+          <el-switch v-model="draft.readme.enabled" data-testid="readmeEnabled" />
+        </div>
+
+        <div class="field span-6 readme-link-field">
+          <div class="switch-copy">
+            <span class="label">说明内容在哪维护</span>
+            <span class="switch-hint">按目录添加，支持子目录继承；说明不占用文件列表</span>
+          </div>
+          <router-link to="/readmes" class="readme-link" data-testid="manage-readmes">
+            <Icon icon="mdi-open-in-new" :size="14" />
+            管理目录说明
+          </router-link>
         </div>
       </div>
     </section>
@@ -575,6 +635,13 @@ function submit(): void {
   color: var(--danger);
 }
 
+.field-hint {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-3);
+}
+
 .color-input {
   display: flex;
   align-items: center;
@@ -632,6 +699,45 @@ function submit(): void {
   font-size: 12px;
   color: var(--text-3);
 }
+
+/* ------------------------------- 目录说明 ------------------------------- */
+
+.head-note {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.readme-link-field {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+}
+
+.readme-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-card);
+  color: var(--text-1);
+  font-size: 12px;
+  text-decoration: none;
+}
+
+.readme-link:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
 
 .form-actions {
   position: sticky;

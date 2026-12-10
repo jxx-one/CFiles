@@ -193,7 +193,6 @@ describe('listDirectory for guests', () => {
       path: '/',
       breadcrumb: [],
       publicRoot: null,
-      readme: null,
       total: 2,
       page: 1,
       pageSize: 100,
@@ -226,7 +225,6 @@ describe('listDirectory for guests', () => {
       path: '/Pub',
       publicRoot: '/Pub',
       breadcrumb: [{ name: 'Pub', path: '/Pub' }],
-      readme: { name: 'README.md', path: '/Pub/README.md' },
       total: 3,
     })
     // Folders first, then nameKey order.
@@ -283,65 +281,6 @@ describe('listDirectory for guests', () => {
     expect(result.items[0]?.path).toBe('/Private/PubB/x.txt')
   })
 
-  it('matches README.md case-insensitively', async () => {
-    await makeFolder('/', 'Pub', true)
-    await makeFile('/Pub', 'ReadMe.MD', { content: '# hi' })
-
-    const result = await listDirectory(env, '/Pub', { isAdmin: false })
-
-    expect(result.readme).toEqual({ name: 'ReadMe.MD', path: '/Pub/ReadMe.MD' })
-  })
-
-  it('matches README.txt and prefers it over a bare README', async () => {
-    await makeFolder('/', 'Pub', true)
-    await makeFile('/Pub', 'README.txt', { content: '# txt' })
-    await makeFile('/Pub', 'readme')
-
-    const result = await listDirectory(env, '/Pub', { isAdmin: false })
-
-    expect(result.readme).toEqual({
-      name: 'README.txt',
-      path: '/Pub/README.txt',
-    })
-  })
-
-  it('prefers README.md over README.txt and bare README', async () => {
-    await makeFolder('/', 'Pub', true)
-    await makeFile('/Pub', 'README', { content: '# bare' })
-    await makeFile('/Pub', 'README.txt', { content: '# txt' })
-    await makeFile('/Pub', 'readme.md', { content: '# md' })
-
-    const result = await listDirectory(env, '/Pub', { isAdmin: false })
-
-    expect(result.readme).toEqual({ name: 'readme.md', path: '/Pub/readme.md' })
-  })
-
-  it('falls back to a bare README', async () => {
-    await makeFolder('/', 'Pub', true)
-    await makeFile('/Pub', 'README', { content: '# bare' })
-
-    const result = await listDirectory(env, '/Pub', { isAdmin: false })
-
-    expect(result.readme).toEqual({ name: 'README', path: '/Pub/README' })
-  })
-
-  it('does not treat a folder named README.md as the README', async () => {
-    await makeFolder('/', 'Pub', true)
-    await makeFolder('/Pub', 'readme.md')
-
-    const result = await listDirectory(env, '/Pub', { isAdmin: false })
-
-    expect(result.readme).toBeNull()
-  })
-
-  it('does not treat a folder named readme.txt as the README', async () => {
-    await makeFolder('/', 'Pub', true)
-    await makeFolder('/Pub', 'readme.txt')
-
-    const result = await listDirectory(env, '/Pub', { isAdmin: false })
-
-    expect(result.readme).toBeNull()
-  })
 
   it('returns 404 for private and missing paths', async () => {
     await makeFolder('/', 'Private')

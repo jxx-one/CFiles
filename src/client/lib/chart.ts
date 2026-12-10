@@ -1,3 +1,4 @@
+import type { DownloadRankItem } from '../../shared/types'
 import { cssVar } from '../theme'
 
 export type TrendRange = '7D' | '30D'
@@ -64,6 +65,103 @@ export function buildTrendOption(data: SeriesPoint[]) {
       },
     ],
   }
+}
+
+/**
+ * 下载 Top 10 的横向条形图。
+ *
+ * 文件名放左侧纵轴（过长自动截断，完整名在 tooltip 里），次数放右侧标签，
+ * 这样即使表格区域窄，也能一眼看出量级差。颜色同样全部取自 CSS 变量。
+ */
+export function buildDownloadRankOption(items: DownloadRankItem[]) {
+  return {
+    // ECharts 6 用 outerBounds 取代了 containLabel：'same' + 'axisLabel'
+    // 就是旧 containLabel 的等价写法，纵轴文件名不会被裁掉。
+    grid: {
+      top: 8,
+      right: 44,
+      bottom: 8,
+      left: 8,
+      outerBoundsMode: 'same',
+      outerBoundsContain: 'axisLabel',
+    },
+    tooltip: {
+      trigger: 'axis',
+      axisPointer: { type: 'shadow', shadowStyle: { color: cssVar('--bg-hover') } },
+      backgroundColor: cssVar('--bg-card'),
+      borderColor: cssVar('--border'),
+      textStyle: { color: cssVar('--text-1'), fontSize: 12 },
+      formatter: (params: unknown): string => {
+        const list = Array.isArray(params) ? params : [params]
+        const first = list[0] as { data?: { name?: string; count?: number; sizeLabel?: string } } | undefined
+        const data = first?.data
+        if (data === undefined) {
+          return ''
+        }
+        return `${data.name ?? ''}<br/>下载 ${data.count ?? 0} 次 · ${data.sizeLabel ?? '0 B'}`
+      },
+    },
+    xAxis: {
+      type: 'value',
+      minInterval: 1,
+      axisLine: { show: false },
+      axisTick: { show: false },
+      splitLine: { lineStyle: { color: cssVar('--chart-grid'), type: 'dashed' } },
+      axisLabel: { color: cssVar('--text-3'), fontSize: 11 },
+    },
+    yAxis: {
+      type: 'category',
+      inverse: true,
+      data: items.map((item) => item.name),
+      axisLine: { show: false },
+      axisTick: { show: false },
+      axisLabel: {
+        color: cssVar('--text-2'),
+        fontSize: 12,
+        width: 132,
+        overflow: 'truncate',
+      },
+    },
+    series: [
+      {
+        type: 'bar',
+        barWidth: 12,
+        data: items.map((item) => ({
+          value: item.count,
+          name: item.name,
+          count: item.count,
+          sizeLabel: formatSizeLabel(item.size),
+        })),
+        itemStyle: {
+          color: cssVar('--chart-line'),
+          borderRadius: [0, 6, 6, 0],
+        },
+        label: {
+          show: true,
+          position: 'right',
+          color: cssVar('--text-3'),
+          fontSize: 11,
+          formatter: '{c} 次',
+        },
+      },
+    ],
+  }
+}
+
+/** 图表里用的紧凑体积文本，避免再引一次 formatBytes 的循环依赖。 */
+function formatSizeLabel(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) {
+    return '0 B'
+  }
+  const units = ['B', 'KB', 'MB', 'GB', 'TB']
+  let value = bytes
+  let index = 0
+  while (value >= 1024 && index < units.length - 1) {
+    value /= 1024
+    index += 1
+  }
+  const rounded = index === 0 ? Math.round(value) : Math.round(value * 10) / 10
+  return `${rounded} ${units[index]}`
 }
 
 /**

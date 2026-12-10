@@ -73,6 +73,8 @@ const menus = [
     group: '管理',
     items: [
       { path: '/public', title: '公开目录', icon: 'mdi-earth' },
+      { path: '/shares', title: '分享记录', icon: 'mdi-share-variant-outline' },
+      { path: '/readmes', title: '目录说明', icon: 'mdi-book-open-variant' },
       { path: '/webdav', title: 'WebDAV', icon: 'mdi-server-network' },
       { path: '/system', title: '系统信息', icon: 'mdi-information-outline' },
       { path: '/settings', title: '站点设置', icon: 'mdi-cog-outline' },

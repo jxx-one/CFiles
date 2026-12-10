@@ -27,4 +27,9 @@ export const defaultSiteSettings: SiteSettings = {
   uploadThresholdMiB: 100,
   maxFileSizeGiB: 10,
   zipMemoryLimitMiB: 200,
+  analyticsRetentionDays: 7,
+  // 目录说明：内容在后台按目录维护，这里只控制是否渲染。
+  readme: {
+    enabled: true,
+  },
 }

@@ -15,7 +15,9 @@ import StatCard from '../../src/client/components/StatCard.vue'
 import DashboardView from '../../src/client/views/DashboardView.vue'
 import HomeView from '../../src/client/views/HomeView.vue'
 import PublicDirsView from '../../src/client/views/PublicDirsView.vue'
+import ReadmesView from '../../src/client/views/ReadmesView.vue'
 import SearchView from '../../src/client/views/SearchView.vue'
+import SharesView from '../../src/client/views/SharesView.vue'
 import SystemView from '../../src/client/views/SystemView.vue'
 import { defaultSiteSettings } from '../../src/shared/site-config'
 import type {
@@ -79,6 +81,7 @@ function createTestRouter(): Router {
       { path: '/', name: 'home', component: Dummy },
       { path: '/login', name: 'login', component: Dummy },
       { path: '/public', name: 'public', component: Dummy },
+      { path: '/readmes', name: 'readmes', component: Dummy },
       { path: '/search', name: 'search', component: Dummy },
       { path: '/settings', name: 'settings', component: Dummy },
       { path: '/webdav', name: 'webdav', component: Dummy },
@@ -621,20 +624,24 @@ describe('SearchView', () => {
 })
 
 describe('ReadmePanel', () => {
-  it('renders Markdown and strips scripts', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () =>
-        new Response('# 目录说明\n\n<script>alert(1)</script>', {
-          headers: { 'Content-Type': 'text/markdown; charset=utf-8' },
-        }),
-      ),
-    )
+  function note(overrides: Record<string, unknown> = {}) {
+    return {
+      id: 'note-1',
+      path: '/Docs',
+      name: 'Docs',
+      content: '# 目录说明\n\n正文内容',
+      recursive: false,
+      createdAt: Date.UTC(2026, 0, 2, 3, 4),
+      updatedAt: Date.UTC(2026, 0, 2, 3, 4),
+      sourcePath: '/Docs',
+      ...overrides,
+    }
+  }
 
-    const { wrapper } = await mountView(
-      ReadmePanel,
-      { readme: { name: 'README.md', path: '/README.md' } },
-    )
+  it('renders the note Markdown and strips scripts', async () => {
+    const { wrapper } = await mountView(ReadmePanel, {
+      note: note({ content: '# 目录说明\n\n<script>alert(1)</script>' }),
+    })
     await settle()
 
     const html = wrapper.html()
@@ -642,10 +649,131 @@ describe('ReadmePanel', () => {
     expect(html).not.toContain('<script')
     expect(html).not.toContain('alert(1)')
   })
+
+  it('labels an inherited note with its source directory', async () => {
+    const { wrapper } = await mountView(ReadmePanel, {
+      note: note({
+        path: '/Docs/Sub',
+        sourcePath: '/Docs',
+        recursive: true,
+      }),
+    })
+    await settle()
+
+    expect(wrapper.text()).toContain('继承自 /Docs')
+    expect(wrapper.text()).toContain('含子目录')
+  })
+
+  it('collapses and expands the content', async () => {
+    const { wrapper } = await mountView(ReadmePanel, { note: note() })
+    await settle()
+
+    expect(wrapper.find('[data-testid="readme-content"]').exists()).toBe(true)
+
+    await wrapper.get('[data-testid="readme-toggle"]').trigger('click')
+    expect(wrapper.find('[data-testid="readme-content"]').exists()).toBe(false)
+  })
 })
 
-describe('role-aware router', () => {
-  function mountRouter(isAdmin: boolean): Router {
+describe('ReadmesView', () => {
+  function summary(overrides: Record<string, unknown> = {}) {
+    return {
+      id: 'note-1',
+      path: '/Docs',
+      name: 'Docs',
+      recursive: true,
+      updatedAt: Date.UTC(2026, 0, 2, 3, 4),
+      excerpt: '目录说明',
+      ...overrides,
+    }
+  }
+
+  it('lists notes and creates a new one through the dialog', async () => {
+    let items = [summary()]
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), 'http://localhost')
+      const method = init?.method ?? 'GET'
+      if (url.pathname === '/api/readme-notes' && method === 'GET') {
+        return jsonResponse({ items })
+      }
+      if (url.pathname === '/api/readme-notes' && method === 'POST') {
+        const body = JSON.parse(String(init?.body)) as {
+          path: string
+          content: string
+          recursive: boolean
+        }
+        items = [summary({ id: 'note-2', path: body.path, excerpt: body.content })]
+        return jsonResponse({ note: { id: 'note-2', ...body } }, 201)
+      }
+      return jsonResponse({})
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const { wrapper } = await mountView(ReadmesView)
+    await settle()
+
+    expect(wrapper.findAll('[data-testid="readme-row"]')).toHaveLength(1)
+    expect(wrapper.text()).toContain('/Docs')
+    expect(wrapper.text()).toContain('是')
+
+    await wrapper.get('[data-testid="readme-create"]').trigger('click')
+    await settle()
+
+    await wrapper.get('[data-testid="readme-content"]').setValue('# 新说明')
+    await settle()
+    await wrapper.get('[data-testid="readme-save"]').trigger('click')
+    await settle()
+
+    const post = fetchMock.mock.calls.find(
+      ([input, init]) =>
+        String(input) === '/api/readme-notes' && init?.method === 'POST',
+    )
+    expect(post).toBeTruthy()
+    expect(JSON.parse(String(post?.[1]?.body))).toEqual({
+      path: '/',
+      content: '# 新说明',
+      recursive: false,
+    })
+    expect(await wrapper.find('[data-testid="readmes-toast"]').text()).toContain('已添加')
+  })
+
+  it('deletes a note after confirmation', async () => {
+    let items = [summary()]
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), 'http://localhost')
+      const method = init?.method ?? 'GET'
+      if (url.pathname === '/api/readme-notes' && method === 'GET') {
+        return jsonResponse({ items })
+      }
+      if (url.pathname === '/api/readme-notes/note-1' && method === 'DELETE') {
+        items = []
+        return new Response(null, { status: 204 })
+      }
+      return jsonResponse({})
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const { wrapper } = await mountView(ReadmesView)
+    await settle()
+
+    await wrapper.get('[data-testid="readme-delete"]').trigger('click')
+    await settle()
+
+    expect(wrapper.find('[data-testid="confirm-dialog"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="confirm-submit"]').trigger('click')
+    await settle()
+
+    const call = fetchMock.mock.calls.find(
+      ([input, init]) =>
+        String(input).includes('/api/readme-notes/note-1') &&
+        init?.method === 'DELETE',
+    )
+    expect(call).toBeTruthy()
+    expect(wrapper.findAll('[data-testid="readme-row"]')).toHaveLength(0)
+  })
+})
+
+describe('role-aware router', () => {  function mountRouter(isAdmin: boolean): Router {
     const pinia = createPinia()
     useAuthStore(pinia).isAdmin = isAdmin
     return createAppRouter(pinia, createMemoryHistory())
@@ -675,5 +803,114 @@ describe('role-aware router', () => {
 
     expect(router.currentRoute.value.path).toBe('/public')
     expect(router.currentRoute.value.meta.admin).toBe(true)
+  })
+})
+
+describe('SharesView', () => {
+  const now = Date.UTC(2026, 0, 2, 3, 4)
+
+  function share(overrides: Record<string, unknown> = {}) {
+    return {
+      id: 'share-1',
+      path: '/公开资料/手册.pdf',
+      name: '手册.pdf',
+      kind: 'public',
+      expiresAt: null,
+      revoked: false,
+      active: true,
+      createdAt: now,
+      lastAccessAt: null,
+      accessCount: 0,
+      url: 'https://files.example.com/%E5%85%AC%E5%BC%80%E8%B5%84%E6%96%99/%E6%89%8B%E5%86%8C.pdf',
+      ...overrides,
+    }
+  }
+
+  it('lists shares with their status and revokes one after confirmation', async () => {
+    let items = [
+      share(),
+      share({
+        id: 'share-2',
+        path: '/资料/合同.docx',
+        name: '合同.docx',
+        kind: 'token',
+        expiresAt: now - 1000,
+        active: false,
+        url: null,
+      }),
+      share({
+        id: 'share-3',
+        path: '/资料/旧说明.txt',
+        name: '旧说明.txt',
+        kind: 'token',
+        expiresAt: now + 3_600_000,
+        revoked: true,
+        active: false,
+        url: null,
+      }),
+    ]
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), 'http://localhost')
+      const method = init?.method ?? 'GET'
+      if (url.pathname === '/api/shares' && method === 'GET') {
+        return jsonResponse({ items })
+      }
+      if (url.pathname === '/api/shares/share-1/revoke' && method === 'POST') {
+        items = items.map((item) =>
+          item.id === 'share-1' ? { ...item, revoked: true, active: false } : item,
+        )
+        return jsonResponse({ ok: true })
+      }
+      return jsonResponse({})
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const { wrapper } = await mountView(SharesView)
+    await settle()
+
+    const rows = wrapper.findAll('[data-testid="share-row"]')
+    expect(rows).toHaveLength(3)
+    expect(wrapper.text()).toContain('临时链接')
+    expect(wrapper.text()).toContain('已过期')
+    expect(wrapper.text()).toContain('已撤销')
+    // 总数 3、有效 1、失效 2
+    expect(wrapper.text()).toContain('分享总数')
+
+    await rows[0]!.find('[data-testid="share-revoke"]').trigger('click')
+    await settle()
+
+    // 页面没有 attachTo body，所以 el-dialog 渲染在 wrapper 内部而不是 document.body。
+    expect(wrapper.find('[data-testid="confirm-dialog"]').exists()).toBe(true)
+    await wrapper.find('[data-testid="confirm-submit"]').trigger('click')
+    await settle()
+
+    const revokeCall = fetchMock.mock.calls.find(([input]) =>
+      String(input).includes('/api/shares/share-1/revoke'),
+    )
+    expect(revokeCall).toBeTruthy()
+    expect(await wrapper.find('[data-testid="share-toast"]').text()).toContain('已撤销')
+  })
+
+  it('disables copy for token shares and enables it for public links', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        jsonResponse({
+          items: [
+            share(),
+            share({ id: 'share-2', name: '私有.txt', kind: 'token', url: null }),
+          ],
+        }),
+      ),
+    )
+
+    const { wrapper } = await mountView(SharesView)
+    await settle()
+
+    const copyButtons = wrapper.findAll('[data-testid="share-copy"]')
+    expect(copyButtons).toHaveLength(2)
+    expect(copyButtons[0]!.attributes('disabled')).toBeUndefined()
+    expect(copyButtons[1]!.attributes('disabled')).toBeDefined()
   })
 })

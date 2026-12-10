@@ -206,6 +206,16 @@ function validateGlassmorphism(value: unknown): PlainObject | undefined {
   return Object.keys(result).length > 0 ? result : undefined
 }
 
+/** 校验 `readme`：目前只有一个“是否渲染”的开关。 */
+function validateReadme(value: unknown): PlainObject | undefined {
+  const source = asObject(value, 'readme')
+  const result: PlainObject = {}
+  if (hasOwn(source, 'enabled')) {
+    result.enabled = validateBoolean(source.enabled, 'readme.enabled')
+  }
+  return Object.keys(result).length > 0 ? result : undefined
+}
+
 /**
  * One validator per known top-level field. Unknown fields are ignored: a patch
  * may contain anything, but only the fields listed here are ever stored.
@@ -225,6 +235,9 @@ const FIELD_VALIDATORS: Record<string, (value: unknown) => unknown> = {
   uploadThresholdMiB: (value) => validateInteger(value, 'uploadThresholdMiB', 5, 500),
   maxFileSizeGiB: (value) => validateInteger(value, 'maxFileSizeGiB', 1, 10),
   zipMemoryLimitMiB: (value) => validateInteger(value, 'zipMemoryLimitMiB', 50, 1000),
+  // 保留天数：1–365，默认 7；0 或负数会被拒绝，避免“立刻清空审计”。
+  analyticsRetentionDays: (value) => validateInteger(value, 'analyticsRetentionDays', 1, 365),
+  readme: validateReadme,
 }
 
 /**

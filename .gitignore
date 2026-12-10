@@ -7,3 +7,4 @@ wrangler.deploy.jsonc
 *.local
 .DS_Store
 coverage/
+shots/

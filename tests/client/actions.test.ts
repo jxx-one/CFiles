@@ -81,7 +81,6 @@ function listResponse(overrides: Partial<ListResponse> = {}): ListResponse {
     total: 0,
     page: 1,
     pageSize: 100,
-    readme: null,
     ...overrides,
   }
 }
@@ -575,7 +574,7 @@ describe('ShareDialog', () => {
     expect(document.body.textContent).toContain(formatDate(expiresAt))
   })
 
-  it('copies the natural URL for a public entry without requesting a token', async () => {
+  it('records a public share and copies the natural URL without requesting a token', async () => {
     const fetchMock: FetchMock = vi.fn(async () => jsonResponse({}))
     vi.stubGlobal('fetch', fetchMock)
     const writeText = stubClipboard()
@@ -594,7 +593,13 @@ describe('ShareDialog', () => {
     expect(writeText).toHaveBeenCalledWith(
       `${window.location.origin}${encodeEntryPath(entry.path)}`,
     )
-    expect(fetchMock).not.toHaveBeenCalled()
+    // 公开链接复制时记一次分享，但不能去申请 token。
+    const shareCall = findCall(fetchMock, '/api/shares', 'POST')
+    expect(requestBody(shareCall?.[1])).toEqual({
+      path: '/公开.txt',
+      kind: 'public',
+    })
+    expect(findCall(fetchMock, '/api/token', 'POST')).toBeUndefined()
   })
 
   it('offers no token button for folders', async () => {

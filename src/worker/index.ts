@@ -22,6 +22,7 @@ import {
   writeTextContent,
 } from './files/crud'
 import {
+  canRead,
   getEntry,
   getStats,
   listDirectory,
@@ -32,6 +33,26 @@ import { decodePathSegments, encodePathForUrl } from './files/paths'
 import { handleRawRequest } from './files/raw'
 import { ApiError, handleError } from './http/errors'
 import { isSameOrigin, withSecurityHeaders } from './http/security'
+import {
+  clientIp,
+  getDownloadStats,
+  getInsightSummary,
+  listLoginRecords,
+  listShares,
+  mapShareRow,
+  recordLogin,
+  recordShare,
+  revokeShare,
+} from './insights'
+import {
+  createReadmeNote,
+  deleteReadmeNote,
+  getReadmeNote,
+  listReadmeNotes,
+  resolveReadmeNote,
+  updateReadmeNote,
+} from './readmes'
+import type { DownloadRange, ShareItem } from '../shared/types'
 import {
   UPLOAD_PART_SIZE_MIB,
   getSiteSettings,
@@ -158,6 +179,101 @@ function parseQueryInteger(value: string | undefined): number | undefined {
 }
 
 /**
+ * 解析可选的数字查询参数（总览页的时间范围用）。
+ * 空串按“未提供”处理；不是有限数字时抛 `INVALID_QUERY`，让前端能显示
+ * 一条明确错误，而不是悄悄变成 0 号时间戳。
+ */
+function parseQueryNumber(value: string | undefined, name: string): number | undefined {
+  if (value === undefined || value.trim() === '') {
+    return undefined
+  }
+  const parsed = Number(value)
+  if (!Number.isFinite(parsed)) {
+    throw new ApiError('INVALID_QUERY', 400, `${name} 必须是数字`)
+  }
+  return parsed
+}
+
+/** 解析条数限制，默认 10、上限 100。 */
+function parseQueryLimit(value: string | undefined, fallback = 10): number {
+  const parsed = parseQueryNumber(value, 'limit')
+  if (parsed === undefined) {
+    return fallback
+  }
+  return Math.min(100, Math.max(1, Math.trunc(parsed)))
+}
+
+/** 解析时区偏移（分钟，东为正），缺省按 UTC。 */
+function parseTimezoneOffset(value: string | undefined): number {
+  return parseQueryNumber(value, 'tzOffset') ?? 0
+}
+
+/** 解析下载统计的时间范围，缺省 `7d`。 */
+function parseDownloadRange(value: string | undefined): DownloadRange {
+  if (value === 'today' || value === '7d' || value === '30d' || value === 'all' || value === 'custom') {
+    return value
+  }
+  if (value === undefined || value === '') {
+    return '7d'
+  }
+  throw new ApiError('INVALID_QUERY', 400, 'range 只能是 today、7d、30d、all 或 custom')
+}
+
+/** 拼出分享链接用的站点来源，去掉结尾斜杠。 */
+function publicOrigin(c: AppContext): string {
+  return (c.env.CFILES_PUBLIC_ORIGIN ?? new URL(c.req.url).origin).replace(/\/$/, '')
+}
+
+/**
+ * 生成分享链接并落库。临时 token 只对单个文件有效；公开链接要求目标本身
+ * 或者它的某个上级目录已经公开，否则访客拿到了也读不到。
+ */
+async function createShare(
+  c: AppContext,
+  path: string,
+  kind: 'token' | 'public',
+): Promise<{
+  share: ShareItem
+  url: string
+  token: string | null
+  expiresAt: number | null
+}> {
+  const entry = await resolvePath(c.env, path)
+  if (entry === null) {
+    throw new ApiError('NOT_FOUND', 404, '文件或文件夹不存在')
+  }
+
+  const origin = publicOrigin(c)
+  let url: string
+  let token: string | null = null
+  let expiresAt: number | null = null
+
+  if (kind === 'token') {
+    if (entry.kind !== 'file') {
+      throw new ApiError('NOT_A_FILE', 400, '只能为文件生成临时分享链接')
+    }
+    const settings = await getSiteSettings(c.env)
+    token = await issueFileToken(c.env, entry.path, settings.tokenTtlHours)
+    expiresAt = Date.now() + settings.tokenTtlHours * 3600_000
+    url = `${origin}${encodePathForUrl(entry.path)}?token=${encodeURIComponent(token)}`
+  } else {
+    if (!(await canRead(c.env, entry, false))) {
+      throw new ApiError('NOT_PUBLIC', 400, '该路径未公开，无法生成公开链接')
+    }
+    url = `${origin}${encodePathForUrl(entry.path)}`
+  }
+
+  const row = await recordShare(c.env, {
+    path: entry.path,
+    name: entry.name,
+    kind,
+    expiresAt,
+  })
+
+  return { share: { ...mapShareRow(row), url }, url, token, expiresAt }
+}
+
+/**
  * Routes report failures through `ApiError`; this keeps the shared JSON error
  * envelope for everything under `/api`.
  */
@@ -197,7 +313,15 @@ app.post('/api/auth/login', async (c) => {
     password !== '' &&
     (await verifyCredentials(username, password, c.env))
 
+  // 登录审计只记录 IP、设备与用户名，不记录密码；写入失败不影响登录本身。
+  const audit = {
+    ip: clientIp(c),
+    userAgent: c.req.header('user-agent') ?? null,
+    username: typeof username === 'string' ? username : '',
+  }
+
   if (!valid) {
+    await recordLogin(c.env, { ...audit, success: false })
     await new Promise((resolve) => setTimeout(resolve, LOGIN_FAILURE_DELAY_MS))
     throw new ApiError('UNAUTHORIZED', 401, '账号或密码错误')
   }
@@ -212,6 +336,7 @@ app.post('/api/auth/login', async (c) => {
   } catch {
     throw new ApiError('INTERNAL_ERROR', 500, '服务器内部错误')
   }
+  await recordLogin(c.env, { ...audit, success: true })
   c.header('Set-Cookie', setCookie)
   return c.json({ ok: true })
 })
@@ -445,6 +570,74 @@ app.get('/api/file', async (c) => {
   return c.json({ entry })
 })
 
+/* -------------------------------------------------------------------------- */
+/* 目录说明（README）                                                          */
+/* -------------------------------------------------------------------------- */
+
+/** Admin: 所有目录说明（列表用，正文只给摘要）。 */
+app.get('/api/readme-notes', async (c) => {
+  await requireAdmin(c.req.raw, c.env)
+  return c.json({ items: await listReadmeNotes(c.env) })
+})
+
+/** Admin: 单条目录说明的完整内容（编辑回显）。 */
+app.get('/api/readme-notes/:id', async (c) => {
+  await requireAdmin(c.req.raw, c.env)
+  return c.json({ note: await getReadmeNote(c.env, c.req.param('id')) })
+})
+
+/** Admin: 新建一条目录说明。同一目录只能有一条。 */
+app.post('/api/readme-notes', async (c) => {
+  await requireAdminMutation(c)
+  const body = await readJsonBody(c)
+  if (!isJsonObject(body)) {
+    throw invalidBody()
+  }
+  const note = await createReadmeNote(c.env, {
+    path: body.path,
+    content: body.content,
+    recursive: body.recursive,
+  })
+  return c.json({ note }, 201)
+})
+
+/** Admin: 修改内容、目标目录或“子目录也显示”。 */
+app.put('/api/readme-notes/:id', async (c) => {
+  await requireAdminMutation(c)
+  const body = await readJsonBody(c)
+  if (!isJsonObject(body)) {
+    throw invalidBody()
+  }
+  const note = await updateReadmeNote(c.env, c.req.param('id'), {
+    path: body.path,
+    content: body.content,
+    recursive: body.recursive,
+  })
+  return c.json({ note })
+})
+
+/** Admin: 删除一条目录说明。 */
+app.delete('/api/readme-notes/:id', async (c) => {
+  await requireAdminMutation(c)
+  await deleteReadmeNote(c.env, c.req.param('id'))
+  return c.body(null, 204)
+})
+
+/**
+ * Public or admin: 某个目录实际生效的说明。
+ *
+ * 目录自己没有说明时，会返回最近的、开启了“子目录也显示”的祖先说明；
+ * 全局开关关闭或目录不可读时返回 `null`。
+ */
+app.get('/api/readme-note', async (c) => {
+  const path = c.req.query('path')
+  if (path === undefined) {
+    throw new ApiError('INVALID_QUERY', 400, '缺少 path 参数')
+  }
+  const isAdmin = await readSession(c.req.raw, c.env)
+  return c.json({ note: await resolveReadmeNote(c.env, path, isAdmin) })
+})
+
 /**
  * Admin: issue a time-limited direct-link token for exactly one file. The
  * returned URL embeds the token as a query parameter; tokens never authorize
@@ -471,7 +664,93 @@ app.post('/api/token', async (c) => {
   const url = `${origin}${encodePathForUrl(entry.path)}?token=${encodeURIComponent(token)}`
   const expiresAt = Date.now() + settings.tokenTtlHours * 3600_000
 
+  // 生成链接即算一次分享，总览页的分享计数才不会永远停在 0。
+  await recordShare(c.env, {
+    path: entry.path,
+    name: entry.name,
+    kind: 'token',
+    expiresAt,
+  })
+
   return c.json({ url, token, expiresAt })
+})
+
+/* -------------------------------------------------------------------------- */
+/* 运营数据：分享 / 登录 / 下载（总览页）                                      */
+/* -------------------------------------------------------------------------- */
+
+/** Admin: 总览页顶部五张卡片的聚合值。 */
+app.get('/api/insights/summary', async (c) => {
+  await requireAdmin(c.req.raw, c.env)
+  return c.json(
+    await getInsightSummary(c.env, {
+      timezoneOffsetMinutes: parseTimezoneOffset(c.req.query('tzOffset')),
+    }),
+  )
+})
+
+/** Admin: 最近登录记录，默认 10 条。 */
+app.get('/api/insights/logins', async (c) => {
+  await requireAdmin(c.req.raw, c.env)
+  const limit = parseQueryLimit(c.req.query('limit'), 10)
+  return c.json({ items: await listLoginRecords(c.env, limit) })
+})
+
+/** Admin: 下载统计与 Top 10 排行。 */
+app.get('/api/insights/downloads', async (c) => {
+  await requireAdmin(c.req.raw, c.env)
+  const range = parseDownloadRange(c.req.query('range'))
+  return c.json(
+    await getDownloadStats(c.env, {
+      range,
+      timezoneOffsetMinutes: parseTimezoneOffset(c.req.query('tzOffset')),
+      from: parseQueryNumber(c.req.query('from'), 'from'),
+      to: parseQueryNumber(c.req.query('to'), 'to'),
+      limit: parseQueryLimit(c.req.query('limit'), 10),
+    }),
+  )
+})
+
+/** Admin: 最近分享记录。 */
+app.get('/api/shares', async (c) => {
+  await requireAdmin(c.req.raw, c.env)
+  const limit = parseQueryLimit(c.req.query('limit'), 20)
+  const origin = publicOrigin(c)
+  const items = await listShares(c.env, limit)
+  return c.json({
+    items: items.map((item) => ({
+      ...item,
+      url:
+        item.kind === 'public'
+          ? `${origin}${encodePathForUrl(item.path)}`
+          : null,
+    })),
+  })
+})
+
+/** Admin: 生成分享链接并记入分享表，返回链接与记录。 */
+app.post('/api/shares', async (c) => {
+  await requireAdminMutation(c)
+  const body = await readJsonBody(c)
+  if (!isJsonObject(body) || typeof body.path !== 'string') {
+    throw invalidBody()
+  }
+  if (body.kind !== 'token' && body.kind !== 'public') {
+    throw invalidBody()
+  }
+
+  const result = await createShare(c, body.path, body.kind)
+  return c.json(result, 201)
+})
+
+/** Admin: 撤销一条分享。 */
+app.post('/api/shares/:id/revoke', async (c) => {
+  await requireAdminMutation(c)
+  const revoked = await revokeShare(c.env, c.req.param('id'))
+  if (!revoked) {
+    throw new ApiError('NOT_FOUND', 404, '分享记录不存在')
+  }
+  return c.json({ ok: true })
 })
 
 /* -------------------------------------------------------------------------- */

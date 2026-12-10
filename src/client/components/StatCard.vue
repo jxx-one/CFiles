@@ -12,18 +12,31 @@ withDefaults(
     icon?: string
     /** 单位（次要色，跟数字基线对齐） */
     unit?: string
+    /**
+     * 紧凑模式：值不是短数字时（例如“Cloudflare D1”）用小一号字号，
+     * 避免撑破五列卡片。
+     */
+    compact?: boolean
+    /** 语义色调，只影响图标底色，不改变整张卡的中性观感。 */
+    tone?: 'default' | 'success' | 'danger' | 'info'
   }>(),
   {
     icon: 'mdi-chart-box-outline',
     hint: '',
     unit: '',
     value: '--',
+    compact: false,
+    tone: 'default',
   },
 )
 </script>
 
 <template>
-  <div class="stat-card" data-testid="stat-card">
+  <div
+    class="stat-card"
+    :class="[`tone-${tone}`, { 'is-compact': compact }]"
+    data-testid="stat-card"
+  >
     <div class="stat-head">
       <span class="stat-label">{{ label }}</span>
       <span class="stat-icon"><Icon :icon="icon" :size="16" /></span>
@@ -78,6 +91,26 @@ withDefaults(
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.is-compact .stat-value {
+  font-size: 19px;
+  line-height: 1.4;
+}
+
+.tone-success .stat-icon {
+  background: var(--success-weak);
+  color: var(--success);
+}
+
+.tone-danger .stat-icon {
+  background: var(--danger-weak);
+  color: var(--danger);
+}
+
+.tone-info .stat-icon {
+  background: var(--info-weak);
+  color: var(--info);
 }
 
 .stat-unit {

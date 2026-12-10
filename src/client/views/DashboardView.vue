@@ -1,16 +1,24 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import type { FileEntry, StatsResponse } from '../../shared/types'
+import type {
+  FileEntry,
+  InsightSummary,
+  LoginRecordItem,
+  StatsResponse,
+} from '../../shared/types'
 import { ApiError, api } from '../api/client'
+import { fetchInsightSummary, fetchLoginRecords } from '../api/dashboard'
 import { deriveTrend } from '../lib/chart'
 import { formatBytes } from '../lib/format'
 import { encodeEntryPath } from '../lib/path'
 import { useAuthStore } from '../stores/auth'
 import { useSettingsStore } from '../stores/settings'
+import DownloadStatsPanel from '../components/DownloadStatsPanel.vue'
 import EmptyState from '../components/EmptyState.vue'
 import Icon from '../components/ui/Icon.vue'
 import LoadingSkeleton from '../components/LoadingSkeleton.vue'
+import LoginRecordsTable from '../components/LoginRecordsTable.vue'
 import RecentFiles from '../components/RecentFiles.vue'
 import StatCard from '../components/StatCard.vue'
 import StorageBreakdown from '../components/StorageBreakdown.vue'
@@ -24,17 +32,69 @@ const stats = ref<StatsResponse | null>(null)
 const loading = ref(true)
 const error = ref('')
 
-async function load(): Promise<void> {
+/** 顶部运营卡片：分享 / 数据库 / 今日登录。 */
+const summary = ref<InsightSummary | null>(null)
+const summaryLoading = ref(true)
+const summaryError = ref('')
+
+/** 最近登录记录。 */
+const logins = ref<LoginRecordItem[]>([])
+const loginsLoading = ref(true)
+const loginsError = ref('')
+
+/** 下载统计面板自带范围状态，刷新时通过 ref 调用它的 reload。 */
+const downloadPanel = ref<InstanceType<typeof DownloadStatsPanel> | null>(null)
+
+function messageOf(caught: unknown, fallback: string): string {
+  return caught instanceof ApiError ? caught.message : fallback
+}
+
+/** 文件统计：失败只影响文件相关区块。 */
+async function loadStats(): Promise<void> {
   loading.value = true
   error.value = ''
   try {
     stats.value = await api.get<StatsResponse>('/api/stats')
   } catch (caught) {
-    error.value =
-      caught instanceof ApiError ? caught.message : '加载仪表盘数据失败'
+    error.value = messageOf(caught, '加载仪表盘数据失败')
   } finally {
     loading.value = false
   }
+}
+
+/** 运营卡片：和文件统计互不影响，任一失败都不清空另一块。 */
+async function loadSummary(): Promise<void> {
+  summaryLoading.value = true
+  summaryError.value = ''
+  try {
+    summary.value = await fetchInsightSummary()
+  } catch (caught) {
+    summaryError.value = messageOf(caught, '加载分享与登录统计失败')
+  } finally {
+    summaryLoading.value = false
+  }
+}
+
+async function loadLogins(): Promise<void> {
+  loginsLoading.value = true
+  loginsError.value = ''
+  try {
+    logins.value = await fetchLoginRecords(8)
+  } catch (caught) {
+    loginsError.value = messageOf(caught, '加载登录记录失败')
+  } finally {
+    loginsLoading.value = false
+  }
+}
+
+/** 首次进入：下载面板自己会加载，这里只取其它三块，避免重复请求。 */
+async function load(): Promise<void> {
+  await Promise.all([loadStats(), loadSummary(), loadLogins()])
+}
+
+/** 顶栏“刷新数据”：连下载面板的当前范围一起重取。 */
+async function refreshAll(): Promise<void> {
+  await Promise.all([loadStats(), loadSummary(), loadLogins(), downloadPanel.value?.reload()])
 }
 
 onMounted(load)
@@ -62,7 +122,8 @@ const siteTitle = computed(() => settingsStore.effective.title || 'CFiles')
 
 const trend = computed(() => {
   const current = stats.value
-  if (current === null) {
+  // 一个文件都没有时不要画一条贴地直线，交给图表的空态说明情况。
+  if (current === null || current.fileCount === 0) {
     return []
   }
   return deriveTrend(
@@ -100,10 +161,14 @@ const factItems = computed(() => {
     <header class="span-12 page-head">
       <div>
         <h1>仪表盘</h1>
-        <p>网盘的文件数量、空间占用与最近更新。</p>
+        <p>分享、登录与下载的运营数据，以及文件数量、空间占用与最近更新。</p>
       </div>
       <div class="head-actions">
-        <button type="button" class="btn btn--ghost" @click="load">
+        <router-link to="/shares" class="btn btn--ghost">
+          <Icon icon="mdi-share-variant-outline" :size="16" />
+          分享记录
+        </router-link>
+        <button type="button" class="btn btn--ghost" @click="refreshAll">
           <Icon icon="mdi-refresh" :size="16" />
           刷新数据
         </button>
@@ -167,6 +232,74 @@ const factItems = computed(() => {
       <Icon icon="mdi-alert-circle-outline" :size="18" />
       <span class="error-text">{{ error }}</span>
       <el-button size="small" @click="load">重试</el-button>
+    </div>
+
+    <!-- 运营卡片：分享总数 / 有效分享 / 数据库类型 / 今日登录成功与失败 -->
+    <section class="span-12 ops-section" data-testid="ops-section">
+      <div v-if="summaryError" class="error-bar">
+        <Icon icon="mdi-alert-circle-outline" :size="18" />
+        <span class="error-text">{{ summaryError }}</span>
+        <el-button size="small" @click="loadSummary">重试</el-button>
+      </div>
+
+      <div v-else-if="summaryLoading" class="ops-grid">
+        <div v-for="index in 5" :key="index" class="card ops-skeleton">
+          <el-skeleton :rows="2" animated />
+        </div>
+      </div>
+
+      <div v-else-if="summary" class="ops-grid">
+        <StatCard
+          label="分享总数"
+          :value="summary.shareTotal"
+          icon="mdi-share-variant-outline"
+          hint="含已撤销与已过期"
+        />
+        <StatCard
+          label="当前有效分享"
+          :value="summary.shareActive"
+          icon="mdi-link-variant"
+          hint="未撤销且未过期的链接"
+          tone="info"
+        />
+        <StatCard
+          label="数据库类型"
+          :value="summary.databaseType"
+          :unit="summary.databaseEngine"
+          icon="mdi-database-outline"
+          hint="Cloudflare 边缘数据库"
+          compact
+        />
+        <StatCard
+          label="今日成功登录"
+          :value="summary.todayLoginSuccess"
+          icon="mdi-login-variant"
+          hint="按浏览器本地时区统计"
+          tone="success"
+        />
+        <StatCard
+          label="今日登录失败"
+          :value="summary.todayLoginFailure"
+          icon="mdi-shield-alert-outline"
+          hint="连续失败需警惕撞库"
+          tone="danger"
+        />
+      </div>
+    </section>
+
+    <!-- 最近登录记录 -->
+    <div class="span-5">
+      <LoginRecordsTable
+        :items="logins"
+        :loading="loginsLoading"
+        :error="loginsError"
+        @retry="loadLogins"
+      />
+    </div>
+
+    <!-- 下载统计：范围筛选 + Top 10 -->
+    <div class="span-7">
+      <DownloadStatsPanel ref="downloadPanel" />
     </div>
 
     <template v-if="loading">
@@ -243,6 +376,22 @@ const factItems = computed(() => {
 </template>
 
 <style scoped>
+/* --------------------------- 运营卡片（5 列） --------------------------- */
+
+.ops-section {
+  min-width: 0;
+}
+
+.ops-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.ops-skeleton {
+  padding: 16px 20px;
+}
+
 /* ------------------------------- 欢迎横幅 ------------------------------- */
 
 .welcome {
@@ -454,9 +603,25 @@ const factItems = computed(() => {
   flex: none;
 }
 
+@media (max-width: 1439px) {
+  .ops-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1199px) {
+  .ops-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 767px) {
   .welcome-main {
     flex-direction: column;
+  }
+
+  .ops-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 </style>

@@ -15,8 +15,10 @@ const FilesView = () => import('./views/FilesView.vue')
 const HomeView = () => import('./views/HomeView.vue')
 const LoginView = () => import('./views/LoginView.vue')
 const PublicDirsView = () => import('./views/PublicDirsView.vue')
+const ReadmesView = () => import('./views/ReadmesView.vue')
 const SearchView = () => import('./views/SearchView.vue')
 const SettingsView = () => import('./views/SettingsView.vue')
+const SharesView = () => import('./views/SharesView.vue')
 const SystemView = () => import('./views/SystemView.vue')
 const WebDavView = () => import('./views/WebDavView.vue')
 
@@ -62,6 +64,18 @@ const routes: RouteRecordRaw[] = [
     name: 'public',
     component: PublicDirsView,
     meta: { admin: true, title: '公开目录' },
+  },
+  {
+    path: '/shares',
+    name: 'shares',
+    component: SharesView,
+    meta: { admin: true, title: '分享记录' },
+  },
+  {
+    path: '/readmes',
+    name: 'readmes',
+    component: ReadmesView,
+    meta: { admin: true, title: '目录说明' },
   },
   {
     path: '/settings',

@@ -12,8 +12,12 @@ describe('database schema', () => {
 
     expect(results.map((row) => row.name).sort()).toEqual([
       'dav_locks',
+      'download_records',
       'files',
+      'login_records',
+      'readme_notes',
       'settings',
+      'shares',
       'upload_parts',
       'uploads',
     ])

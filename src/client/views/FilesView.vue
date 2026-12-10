@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import type { FileEntry } from '../../shared/types'
+import type { FileEntry, ResolvedReadmeNote } from '../../shared/types'
 import { api, ApiError } from '../api/client'
+import { fetchReadmeNote } from '../api/readmes'
 import { useAuthStore } from '../stores/auth'
 import { useSettingsStore } from '../stores/settings'
 import { useFiles, type FileSort } from '../composables/useFiles'
@@ -51,7 +52,6 @@ const currentPath = computed<string>(() => {
 const {
   items,
   breadcrumb,
-  readme,
   total,
   page,
   pageSize,
@@ -61,6 +61,29 @@ const {
   error,
   refresh,
 } = useFiles(currentPath)
+
+/**
+ * 当前目录实际生效的目录说明（自己的，或祖先里最近一条开启继承的）。
+ * 说明内容存在数据库里，和文件列表是两套数据，所以单独请求。
+ */
+const readmeNote = ref<ResolvedReadmeNote | null>(null)
+let noteRequestId = 0
+
+async function loadReadmeNote(path: string): Promise<void> {
+  const current = ++noteRequestId
+  try {
+    const note = await fetchReadmeNote(path)
+    if (current === noteRequestId) {
+      readmeNote.value = note
+    }
+  } catch {
+    if (current === noteRequestId) {
+      readmeNote.value = null
+    }
+  }
+}
+
+watch(currentPath, (path) => void loadReadmeNote(path), { immediate: true })
 
 /** 内容区头部搜索：回车或点图标跳转到全站搜索页，关键词放进路由便于分享。 */
 const headSearch = ref('')
@@ -853,7 +876,7 @@ function handleUploadCommand(command: string): void {
       </button>
     </div>
 
-    <ReadmePanel v-if="readme !== null" :readme="readme" />
+    <ReadmePanel v-if="readmeNote !== null" :note="readmeNote" />
 
     <div v-if="error" class="error-bar" data-testid="files-error">
       <Icon icon="mdi-alert-circle-outline" :size="18" />

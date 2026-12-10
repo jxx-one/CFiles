@@ -87,6 +87,8 @@ describe('defaultSiteSettings', () => {
       uploadThresholdMiB: 100,
       maxFileSizeGiB: 10,
       zipMemoryLimitMiB: 200,
+      analyticsRetentionDays: 7,
+      readme: { enabled: true },
     })
   })
 })
@@ -213,6 +215,9 @@ describe('settings validation', () => {
       { maxFileSizeGiB: 11 },
       { zipMemoryLimitMiB: 49 },
       { zipMemoryLimitMiB: 1001 },
+      { analyticsRetentionDays: 0 },
+      { analyticsRetentionDays: 366 },
+      { analyticsRetentionDays: 7.5 },
       { glassmorphism: { appbar: -1 } },
       { glassmorphism: { filelist: 101 } },
       { glassmorphism: { preview: 0.5 } },
@@ -228,6 +233,7 @@ describe('settings validation', () => {
       uploadThresholdMiB: 5,
       maxFileSizeGiB: 1,
       zipMemoryLimitMiB: 50,
+      analyticsRetentionDays: 1,
       glassmorphism: { appbar: 0, filelist: 100, preview: 50 },
     })
 
@@ -237,14 +243,28 @@ describe('settings validation', () => {
       uploadThresholdMiB: 5,
       maxFileSizeGiB: 1,
       zipMemoryLimitMiB: 50,
+      analyticsRetentionDays: 1,
       glassmorphism: { appbar: 0, filelist: 100, preview: 50 },
     })
+  })
+
+  it('keeps the analytics retention at 365 days at most', async () => {
+    const settings = await saveSiteSettings(env, { analyticsRetentionDays: 365 })
+    expect(settings.analyticsRetentionDays).toBe(365)
   })
 
   it('rejects invalid theme colors', async () => {
     await expectInvalid({ theme: { light: { primary: 'red' } } })
     await expectInvalid({ theme: { dark: { secondary: '#12345' } } })
     await expectInvalid({ theme: { light: { primary: '#1234567' } } })
+  })
+
+  it('validates the directory README switch', async () => {
+    await expectInvalid({ readme: { enabled: 'yes' } })
+    await expectInvalid({ readme: 'off' })
+
+    const settings = await saveSiteSettings(env, { readme: { enabled: false } })
+    expect(settings.readme).toEqual({ enabled: false })
   })
 
   it('accepts six-digit hex colors in either case', async () => {

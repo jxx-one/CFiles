@@ -1,6 +1,7 @@
 import type { Context } from 'hono'
 import { requireAdmin, verifyFileToken } from '../auth'
 import type { Env } from '../env'
+import { clientIp, recordDownload } from '../insights'
 import { getSiteSettings } from '../settings'
 import { resolvePath, type EntryRecord } from './crud'
 import { canRead } from './listing'
@@ -284,6 +285,21 @@ async function isReadable(c: AppContext, env: Env, entry: EntryRecord): Promise<
 /* Serving                                                                    */
 /* -------------------------------------------------------------------------- */
 
+/**
+ * 下载渠道：WebDAV（Basic 认证）、token 直链，或普通网页下载。
+ * 用于总览页的下载统计，不影响任何授权判断。
+ */
+function downloadSource(c: AppContext): 'web' | 'webdav' | 'token' {
+  if (c.req.header('authorization') !== null) {
+    return 'webdav'
+  }
+  const token = c.req.query('token')
+  if (token !== undefined && token !== '') {
+    return 'token'
+  }
+  return 'web'
+}
+
 /** Serves one file with Range, conditional and HEAD support. */
 async function serveFile(
   c: AppContext,
@@ -365,6 +381,18 @@ async function serveFile(
         contentDisposition,
         allowCors,
       }),
+    })
+  }
+
+  // 只有真正以附件形式下载时才计入下载统计：预览（inline）不算下载，
+  // HEAD 探测也不算。写入失败不影响本次响应。
+  if (forceDownload) {
+    await recordDownload(env, {
+      path: entry.path,
+      name: entry.name,
+      size,
+      ip: clientIp(c),
+      source: downloadSource(c),
     })
   }
 
