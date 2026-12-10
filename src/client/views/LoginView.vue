@@ -18,7 +18,7 @@ const error = ref('')
 const submitting = ref(false)
 
 const passwordType = computed(() => (showPassword.value ? 'text' : 'password'))
-const siteTitle = computed(() => settingsStore.effective.title || 'CFiles')
+const siteTitle = computed(() => settingsStore.effective.title || '云窝窝')
 
 async function submit() {
   if (submitting.value) {

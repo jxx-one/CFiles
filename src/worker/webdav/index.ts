@@ -138,7 +138,7 @@ function plain(status: number, message = ''): Response {
 function unauthorized(): Response {
   return new Response(null, {
     status: 401,
-    headers: { 'WWW-Authenticate': 'Basic realm="CFiles", charset="UTF-8"' },
+    headers: { 'WWW-Authenticate': 'Basic realm="Yunwowo", charset="UTF-8"' },
   })
 }
 

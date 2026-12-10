@@ -82,7 +82,7 @@ describe('WebDAV authentication', () => {
     const response = await davRequest('OPTIONS', '/', { auth: false })
 
     expect(response.status).toBe(401)
-    expect(response.headers.get('www-authenticate')).toBe('Basic realm="CFiles", charset="UTF-8"')
+    expect(response.headers.get('www-authenticate')).toBe('Basic realm="Yunwowo", charset="UTF-8"')
     expect(response.headers.get('access-control-allow-origin')).toBeNull()
     expect(await response.text()).toBe('')
   })
@@ -91,7 +91,7 @@ describe('WebDAV authentication', () => {
     const response = await davRequest('OPTIONS', '/', { password: 'wrong-password' })
 
     expect(response.status).toBe(401)
-    expect(response.headers.get('www-authenticate')).toBe('Basic realm="CFiles", charset="UTF-8"')
+    expect(response.headers.get('www-authenticate')).toBe('Basic realm="Yunwowo", charset="UTF-8"')
   })
 
   it('never accepts the admin session cookie (CSRF protection for WebDAV writes)', async () => {
@@ -103,7 +103,7 @@ describe('WebDAV authentication', () => {
     })
 
     expect(response.status).toBe(401)
-    expect(response.headers.get('www-authenticate')).toBe('Basic realm="CFiles", charset="UTF-8"')
+    expect(response.headers.get('www-authenticate')).toBe('Basic realm="Yunwowo", charset="UTF-8"')
   })
 })
 

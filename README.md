@@ -1,6 +1,8 @@
-# CFiles
+# 云窝窝（yunwowo）
 
-CFiles 是一个部署在 Cloudflare Workers 上的轻量级网盘：Hono 后端 + Vue 3 / Element Plus 前端 + R2 文件存储 + D1 元数据。前端页面、后端 API、文件直链和 WebDAV 都由同一个 Worker 提供，目标是在 **Cloudflare Free 套餐**内完整可用。
+> ☁️🐰 一个软乎乎的私人云网盘，自研系统看家，公开目录是窝边的小分享篮。
+
+云窝窝（仓库名 `yunwowo`，早期叫 CFiles）是一个部署在 Cloudflare Workers 上的轻量级网盘：Hono 后端 + Vue 3 / Element Plus 前端 + R2 文件存储 + D1 元数据。前端页面、后端 API、文件直链和 WebDAV 都由同一个 Worker 提供，目标是在 **Cloudflare Free 套餐**内完整可用。
 
 ## 文档导航
 
@@ -11,7 +13,7 @@ CFiles 是一个部署在 Cloudflare Workers 上的轻量级网盘：Hono 后端
 主要功能：
 
 - 文件/文件夹管理、搜索、公开目录、自然路径直链（`https://域名/目录/文件.pdf`）
-- 目录说明：在后台按目录维护 Markdown 说明（可继承到子目录），浏览目录时显示在文件列表下方，不占用文件列表
+- 目录说明：后台按目录维护 Markdown，可选顶部 / 底部 / 进入目录弹窗三种位置（每个位置一条，可继承到子目录），不占用文件列表
 - 预签名直传 + 分片上传，大文件不经过 Worker 中转
 - WebDAV 只读/读写挂载（管理员专用）
 - 管理员后台：仪表盘（分享/登录/下载统计）、分享记录、公开目录、站点设置、WebDAV 帮助、系统信息

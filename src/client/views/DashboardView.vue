@@ -118,7 +118,7 @@ const quickLinks = [
   { to: '/webdav', label: 'WebDAV', icon: 'mdi-server-network' },
 ]
 
-const siteTitle = computed(() => settingsStore.effective.title || 'CFiles')
+const siteTitle = computed(() => settingsStore.effective.title || '云窝窝')
 
 const trend = computed(() => {
   const current = stats.value

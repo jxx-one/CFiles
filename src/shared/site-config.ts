@@ -10,7 +10,7 @@ import type { SiteSettings } from './types'
  * of runtime dependencies beyond plain data.
  */
 export const defaultSiteSettings: SiteSettings = {
-  title: 'CFiles',
+  title: '云窝窝',
   logo: { light: '', dark: '' },
   footer: '',
   background: { light: '', dark: '' },

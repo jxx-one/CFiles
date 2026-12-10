@@ -353,13 +353,13 @@ describe('layouts', () => {
     })
     await flushPromises()
 
-    expect(wrapper.text()).toContain('CFiles')
+    expect(wrapper.text()).toContain('云窝窝')
     expect(wrapper.text()).toContain('管理员登录')
     expect(wrapper.text()).not.toContain('站点设置')
 
     const brand = wrapper
       .findAll('a')
-      .find((link) => link.text().includes('CFiles'))
+      .find((link) => link.text().includes('云窝窝'))
     expect(brand?.attributes('href')).toBe('/')
   })
 })

@@ -38,7 +38,7 @@ async function fetchRoute(path: string, options: FetchOptions = {}): Promise<Res
   })
 }
 
-/** Creates a folder under `/` (optionally public) and returns its path. */
+/** Creates a folder under `parentPath` (optionally public) and returns its path. */
 async function makeFolder(name: string, isPublic = false, parentPath = '/'): Promise<string> {
   const folder = await createFolder(env, parentPath, name)
   if (isPublic) {
@@ -47,37 +47,47 @@ async function makeFolder(name: string, isPublic = false, parentPath = '/'): Pro
   return folder.path
 }
 
-/** Creates one directory note through the admin API and returns its id. */
-async function createNote(input: {
+interface CreateNoteInput {
   path: string
   content?: string
+  position?: 'top' | 'bottom' | 'popup'
   recursive?: boolean
-}): Promise<{ id: string; path: string }> {
+}
+
+/** Creates one directory note through the admin API and returns its id. */
+async function createNote(input: CreateNoteInput): Promise<{ id: string; path: string; position: string }> {
   const response = await fetchRoute('/api/readme-notes', {
     admin: true,
     method: 'POST',
     body: {
       path: input.path,
       content: input.content ?? '# 目录说明',
+      position: input.position ?? 'top',
       recursive: input.recursive ?? false,
     },
   })
   expect(response.status).toBe(201)
-  const body = (await response.json()) as { note: { id: string; path: string } }
+  const body = (await response.json()) as {
+    note: { id: string; path: string; position: string }
+  }
   return body.note
 }
 
-/** Resolves the effective note for a path as an admin. */
-async function resolveNote(path: string, admin = true): Promise<{ sourcePath: string; content: string } | null> {
+interface ResolvedNote {
+  position: string
+  sourcePath: string
+  content: string
+}
+
+/** Resolves the effective notes for a path. */
+async function resolveNotes(path: string, admin = true): Promise<ResolvedNote[]> {
   const response = await fetchRoute(
     `/api/readme-note?path=${encodeURIComponent(path)}`,
     { admin },
   )
   expect(response.status).toBe(200)
-  const body = (await response.json()) as {
-    note: { sourcePath: string; content: string } | null
-  }
-  return body.note
+  const body = (await response.json()) as { notes: ResolvedNote[] }
+  return body.notes
 }
 
 describe('目录说明 CRUD', () => {
@@ -91,42 +101,59 @@ describe('目录说明 CRUD', () => {
     expect(created.status).toBe(401)
   })
 
-  it('creates a note for a folder and lists it with an excerpt', async () => {
+  it('creates a note for a folder and lists it with position and excerpt', async () => {
     const folderPath = await makeFolder('Docs')
     const note = await createNote({
       path: folderPath,
       content: '# 说明\n\n这里是正文。',
+      position: 'bottom',
     })
 
     expect(note.path).toBe('/Docs')
+    expect(note.position).toBe('bottom')
 
     const list = (await (
       await fetchRoute('/api/readme-notes', { admin: true })
-    ).json()) as { items: { path: string; excerpt: string; recursive: boolean }[] }
+    ).json()) as {
+      items: { path: string; position: string; excerpt: string; recursive: boolean }[]
+    }
 
     expect(list.items).toHaveLength(1)
-    expect(list.items[0]).toMatchObject({ path: '/Docs', recursive: false })
+    expect(list.items[0]).toMatchObject({ path: '/Docs', position: 'bottom', recursive: false })
     expect(list.items[0]?.excerpt).toContain('说明')
 
     const detail = (await (
       await fetchRoute(`/api/readme-notes/${note.id}`, { admin: true })
-    ).json()) as { note: { content: string } }
+    ).json()) as { note: { content: string; position: string } }
     expect(detail.note.content).toContain('这里是正文')
+    expect(detail.note.position).toBe('bottom')
   })
 
-  it('rejects a duplicate, a missing folder, a file path and empty content', async () => {
+  it('allows one note per position and rejects a duplicate position', async () => {
     const folderPath = await makeFolder('Docs')
-    await createNote({ path: folderPath })
+    await createNote({ path: folderPath, position: 'top' })
+    await createNote({ path: folderPath, position: 'bottom' })
+    await createNote({ path: folderPath, position: 'popup' })
 
     const duplicate = await fetchRoute('/api/readme-notes', {
       admin: true,
       method: 'POST',
-      body: { path: '/Docs', content: '# again' },
+      body: { path: '/Docs', content: '# again', position: 'top' },
     })
     expect(duplicate.status).toBe(409)
     await expect(duplicate.json()).resolves.toMatchObject({
       error: { code: 'README_EXISTS' },
     })
+
+    const list = (await (
+      await fetchRoute('/api/readme-notes', { admin: true })
+    ).json()) as { items: { position: string }[] }
+    expect(list.items.map((item) => item.position)).toEqual(['top', 'bottom', 'popup'])
+  })
+
+  it('rejects a missing folder, a file path, an unknown position and empty content', async () => {
+    const folderPath = await makeFolder('Docs')
+    await createNote({ path: folderPath })
 
     const missing = await fetchRoute('/api/readme-notes', {
       admin: true,
@@ -145,6 +172,13 @@ describe('目录说明 CRUD', () => {
     await expect(onFile.json()).resolves.toMatchObject({
       error: { code: 'NOT_A_FOLDER' },
     })
+
+    const badPosition = await fetchRoute('/api/readme-notes', {
+      admin: true,
+      method: 'POST',
+      body: { path: '/Docs', content: '# x', position: 'sidebar' },
+    })
+    expect(badPosition.status).toBe(400)
 
     const empty = await fetchRoute('/api/readme-notes', {
       admin: true,
@@ -166,7 +200,7 @@ describe('目录说明 CRUD', () => {
     expect(response.status).toBe(413)
   })
 
-  it('updates content, recursion and target folder', async () => {
+  it('updates content, position, recursion and target folder', async () => {
     const docs = await makeFolder('Docs')
     await makeFolder('Other')
     const note = await createNote({ path: docs })
@@ -174,16 +208,16 @@ describe('目录说明 CRUD', () => {
     const updated = await fetchRoute(`/api/readme-notes/${note.id}`, {
       admin: true,
       method: 'PUT',
-      body: { content: '# 新内容', recursive: true, path: '/Other' },
+      body: { content: '# 新内容', position: 'popup', recursive: true, path: '/Other' },
     })
     expect(updated.status).toBe(200)
     await expect(updated.json()).resolves.toMatchObject({
-      note: { path: '/Other', content: '# 新内容', recursive: true },
+      note: { path: '/Other', content: '# 新内容', position: 'popup', recursive: true },
     })
 
-    // 不能改到已经有说明的目录上。
+    // 不能改到已经有同位置说明的目录上。
     const conflictSource = await makeFolder('Third')
-    await createNote({ path: conflictSource })
+    await createNote({ path: conflictSource, position: 'popup' })
     const conflict = await fetchRoute(`/api/readme-notes/${note.id}`, {
       admin: true,
       method: 'PUT',
@@ -216,89 +250,85 @@ describe('目录说明 CRUD', () => {
 })
 
 describe('解析目录说明', () => {
-  it('returns the note attached to the directory itself', async () => {
+  it('returns all three positions in order', async () => {
     const folderPath = await makeFolder('Docs')
-    await createNote({ path: folderPath, content: '# 自己的说明' })
+    await createNote({ path: folderPath, position: 'popup', content: '# 弹窗' })
+    await createNote({ path: folderPath, position: 'top', content: '# 顶部' })
+    await createNote({ path: folderPath, position: 'bottom', content: '# 底部' })
 
-    await expect(resolveNote('/Docs')).resolves.toMatchObject({
-      sourcePath: '/Docs',
-      content: '# 自己的说明',
-    })
+    const notes = await resolveNotes('/Docs')
+
+    expect(notes.map((note) => note.position)).toEqual(['top', 'bottom', 'popup'])
+    expect(notes.map((note) => note.sourcePath)).toEqual(['/Docs', '/Docs', '/Docs'])
   })
 
-  it('inherits the nearest ancestor note when recursion is on', async () => {
+  it('inherits per position from the nearest ancestor with recursion enabled', async () => {
     const root = await makeFolder('Docs')
-    await makePackage('/Docs')
-    await createNote({ path: root, content: '# 根说明', recursive: true })
+    await createFolder(env, root, 'Sub')
+    await createNote({ path: root, position: 'top', content: '# 根顶部', recursive: true })
+    await createNote({ path: root, position: 'bottom', content: '# 根底部', recursive: true })
 
-    await expect(resolveNote('/Docs/Sub')).resolves.toMatchObject({
-      sourcePath: '/Docs',
-      content: '# 根说明',
-    })
+    const notes = await resolveNotes('/Docs/Sub')
+
+    expect(notes.map((note) => note.position)).toEqual(['top', 'bottom'])
+    expect(notes.every((note) => note.sourcePath === '/Docs')).toBe(true)
   })
 
   it('does not inherit when recursion is off', async () => {
     const root = await makeFolder('Docs')
-    await makePackage('/Docs')
-    await createNote({ path: root, content: '# 只在本层', recursive: false })
+    await createFolder(env, root, 'Sub')
+    await createNote({ path: root, position: 'top', recursive: false })
 
-    await expect(resolveNote('/Docs/Sub')).resolves.toBeNull()
+    await expect(resolveNotes('/Docs/Sub')).resolves.toEqual([])
   })
 
-  it('prefers the child note over an inherited ancestor note', async () => {
+  it('prefers the child note for the same position', async () => {
     const root = await makeFolder('Docs')
-    await makePackage('/Docs')
-    await createNote({ path: root, content: '# 根说明', recursive: true })
-    await createNote({ path: '/Docs/Sub', content: '# 子目录说明' })
+    await createFolder(env, root, 'Sub')
+    await createNote({ path: root, position: 'top', content: '# 根顶部', recursive: true })
+    await createNote({ path: '/Docs/Sub', position: 'top', content: '# 子顶部' })
 
-    await expect(resolveNote('/Docs/Sub')).resolves.toMatchObject({
-      sourcePath: '/Docs/Sub',
-      content: '# 子目录说明',
-    })
+    const notes = await resolveNotes('/Docs/Sub')
+
+    expect(notes).toHaveLength(1)
+    expect(notes[0]).toMatchObject({ position: 'top', sourcePath: '/Docs/Sub', content: '# 子顶部' })
   })
 
-  it('returns null when rendering is disabled globally', async () => {
+  it('returns nothing when rendering is disabled globally', async () => {
     const folderPath = await makeFolder('Docs')
     await createNote({ path: folderPath })
 
     await saveSiteSettings(env, { readme: { enabled: false } })
     clearSettingsCache()
-
-    await expect(resolveNote('/Docs')).resolves.toBeNull()
+    await expect(resolveNotes('/Docs')).resolves.toEqual([])
 
     await saveSiteSettings(env, { readme: { enabled: true } })
     clearSettingsCache()
-    await expect(resolveNote('/Docs')).resolves.not.toBeNull()
+    await expect(resolveNotes('/Docs')).resolves.toHaveLength(1)
   })
 
   it('hides notes on private folders from guests', async () => {
     await makeFolder('Private')
     await createNote({ path: '/Private', content: '# 私有说明' })
 
-    await expect(resolveNote('/Private', false)).resolves.toBeNull()
-    await expect(resolveNote('/Private', true)).resolves.not.toBeNull()
+    await expect(resolveNotes('/Private', false)).resolves.toEqual([])
+    await expect(resolveNotes('/Private', true)).resolves.toHaveLength(1)
   })
 
   it('serves inherited notes to guests inside a public subtree', async () => {
     await makeFolder('Pub', true)
-    await makePackage('/Pub')
-    await createNote({ path: '/Pub', content: '# 公开说明', recursive: true })
+    await createFolder(env, '/Pub', 'Sub')
+    await createNote({ path: '/Pub', position: 'top', content: '# 公开说明', recursive: true })
 
-    await expect(resolveNote('/Pub/Sub', false)).resolves.toMatchObject({
-      sourcePath: '/Pub',
-      content: '# 公开说明',
-    })
+    const notes = await resolveNotes('/Pub/Sub', false)
+    expect(notes).toHaveLength(1)
+    expect(notes[0]).toMatchObject({ sourcePath: '/Pub', content: '# 公开说明' })
   })
 
-  it('returns null for a missing path and requires the query parameter', async () => {
-    await expect(resolveNote('/nope')).resolves.toBeNull()
+  it('returns an empty list for a missing path and requires the query parameter', async () => {
+    await expect(resolveNotes('/nope')).resolves.toEqual([])
 
     const missing = await fetchRoute('/api/readme-note', { admin: true })
     expect(missing.status).toBe(400)
   })
 })
-
-/** Creates `/parent/Sub` so inheritance tests have a sub-directory. */
-async function makePackage(parentPath: string): Promise<void> {
-  await createFolder(env, parentPath, 'Sub')
-}

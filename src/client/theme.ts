@@ -219,7 +219,7 @@ export function applyCssVars(
     glassAlpha(settings.glassmorphism.filelist),
   )
   root.style.setProperty('--cfiles-glass-preview', glassAlpha(settings.glassmorphism.preview))
-  document.title = settings.title || 'CFiles'
+  document.title = settings.title || '云窝窝'
 }
 
 /** 便捷：读取当前生效的 CSS 变量值（图表重绘用）。 */

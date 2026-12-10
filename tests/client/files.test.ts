@@ -977,30 +977,42 @@ describe('FilesView previews and editor', () => {
 /* -------------------------------------------------------------------------- */
 
 describe('FilesView README and folder zip', () => {
-  it('renders the directory note below the path bar', async () => {
+  it('renders top and bottom notes and a popup note', async () => {
+    const note = (position: 'top' | 'bottom' | 'popup', content: string) => ({
+      id: `note-${position}`,
+      path: '/',
+      name: '/',
+      content,
+      position,
+      recursive: false,
+      createdAt: 0,
+      updatedAt: 0,
+      sourcePath: '/',
+    })
+
     const { wrapper } = await mountFiles({
       response: listResponse(),
       responder: (url) =>
         url.pathname === '/api/readme-note'
           ? jsonResponse({
-              note: {
-                id: 'note-1',
-                path: '/',
-                name: '/',
-                content: '# 目录说明\n\n正文',
-                recursive: false,
-                createdAt: 0,
-                updatedAt: 0,
-                sourcePath: '/',
-              },
+              notes: [
+                note('top', '# 顶部说明'),
+                note('bottom', '# 底部说明'),
+                note('popup', '# 弹窗说明'),
+              ],
             })
           : undefined,
     })
     await settle()
 
-    expect(wrapper.text()).toContain('目录说明')
-    expect(wrapper.text()).toContain('正文')
-    expect(wrapper.find('[data-testid="readme-panel"]').exists()).toBe(true)
+    // 顶部与底部各渲染一个卡片面板。
+    expect(wrapper.findAll('[data-testid="readme-panel"]')).toHaveLength(2)
+    expect(wrapper.text()).toContain('顶部说明')
+    expect(wrapper.text()).toContain('底部说明')
+
+    // 弹窗说明进入目录时自动打开。
+    expect(wrapper.find('[data-testid="readme-popup"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('弹窗说明')
   })
 
   it('packs a folder from the row action menu with progress', async () => {

@@ -11,7 +11,7 @@ const settingsStore = useSettingsStore()
 const router = useRouter()
 const { mode, cycle, isDark } = useTheme()
 
-const siteTitle = computed(() => settingsStore.effective.title || 'CFiles')
+const siteTitle = computed(() => settingsStore.effective.title || '云窝窝')
 const footer = computed(() => settingsStore.effective.footer)
 
 const logoUrl = computed(() => {

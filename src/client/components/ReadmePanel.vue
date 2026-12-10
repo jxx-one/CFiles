@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import type { ResolvedReadmeNote } from '../../shared/types'
+import type { ReadmePosition, ResolvedReadmeNote } from '../../shared/types'
 import { renderMarkdown } from '../lib/preview'
 import Icon from './ui/Icon.vue'
 
@@ -8,13 +8,25 @@ import Icon from './ui/Icon.vue'
  * 目录说明面板。
  *
  * 说明内容来自数据库（后台按目录维护），所以这里不发起请求，只负责渲染：
- * 顶部显示“目录说明”和挂载目录，正文按 Markdown 渲染；子目录继承来的说明会
- * 额外标注来源目录。整块可以折叠。
+ * 顶部显示“目录说明”、所在目录和展示位置，正文按 Markdown 渲染；子目录继承
+ * 来的说明会额外标注来源目录。整块可以折叠。
+ *
+ * `variant="plain"` 用于弹窗位置：不渲染卡片和标题栏，只输出 Markdown 内容。
  */
 
-const props = defineProps<{
-  note: ResolvedReadmeNote
-}>()
+const POSITION_LABELS: Record<ReadmePosition, string> = {
+  top: '顶部',
+  bottom: '底部',
+  popup: '弹窗',
+}
+
+const props = withDefaults(
+  defineProps<{
+    note: ResolvedReadmeNote
+    variant?: 'card' | 'plain'
+  }>(),
+  { variant: 'card' },
+)
 
 const expanded = ref(true)
 
@@ -27,10 +39,13 @@ const html = computed(() =>
 </script>
 
 <template>
-  <section class="readme-panel" data-testid="readme-panel">
+  <div v-if="props.variant === 'plain'" class="readme-content is-plain" data-testid="readme-content" v-html="html" />
+
+  <section v-else class="readme-panel" data-testid="readme-panel">
     <header class="readme-head">
       <Icon icon="mdi-book-open-variant" :size="17" class="readme-icon" />
       <span class="readme-name">目录说明</span>
+      <span class="readme-tag is-position">{{ POSITION_LABELS[note.position] }}</span>
       <span class="readme-tag">
         {{ inherited ? `继承自 ${note.sourcePath}` : note.path }}
       </span>
@@ -102,6 +117,20 @@ const html = computed(() =>
 
 .readme-tag.is-muted {
   font-family: var(--font-sans);
+}
+
+.readme-tag.is-position {
+  font-family: var(--font-sans);
+  color: var(--primary);
+  background: var(--primary-weak);
+  border-color: transparent;
+}
+
+.readme-content.is-plain {
+  font-size: 14px;
+  line-height: 1.75;
+  color: var(--text-1);
+  overflow-wrap: anywhere;
 }
 
 .icon-btn {

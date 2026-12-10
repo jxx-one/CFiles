@@ -1,9 +1,9 @@
 {
-  "name": "cfiles",
+  "name": "yunwowo",
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "CFiles - a lightweight Cloudflare Workers netdisk with Vue 3 and Element Plus",
+  "description": "☁️🐰 云窝窝 —— 一个软乎乎的私人云网盘，自研系统看家，公开目录是窝边的小分享篮。",
   "scripts": {
     "dev": "vite",
     "dev:worker": "wrangler dev --port 8787",

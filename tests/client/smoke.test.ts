@@ -24,7 +24,7 @@ describe('App', () => {
     vi.unstubAllGlobals()
   })
 
-  it('renders the CFiles brand on the login page', async () => {
+  it('renders the site brand on the login page', async () => {
     const pinia = createPinia()
     const router = createAppRouter(pinia, createMemoryHistory())
     await router.push('/login')
@@ -34,6 +34,6 @@ describe('App', () => {
       global: { plugins: [pinia, router] },
     })
 
-    expect(wrapper.text()).toContain('CFiles')
+    expect(wrapper.text()).toContain('云窝窝')
   })
 })

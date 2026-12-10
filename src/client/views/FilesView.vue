@@ -1,9 +1,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import type { FileEntry, ResolvedReadmeNote } from '../../shared/types'
+import type {
+  FileEntry,
+  ReadmePosition,
+  ResolvedReadmeNote,
+} from '../../shared/types'
 import { api, ApiError } from '../api/client'
-import { fetchReadmeNote } from '../api/readmes'
+import { fetchReadmeNotesForPath } from '../api/readmes'
 import { useAuthStore } from '../stores/auth'
 import { useSettingsStore } from '../stores/settings'
 import { useFiles, type FileSort } from '../composables/useFiles'
@@ -63,27 +67,38 @@ const {
 } = useFiles(currentPath)
 
 /**
- * 当前目录实际生效的目录说明（自己的，或祖先里最近一条开启继承的）。
+ * 当前目录实际生效的目录说明（按位置：顶部 / 底部 / 弹窗，各最多一条）。
  * 说明内容存在数据库里，和文件列表是两套数据，所以单独请求。
  */
-const readmeNote = ref<ResolvedReadmeNote | null>(null)
+const readmeNotes = ref<ResolvedReadmeNote[]>([])
 let noteRequestId = 0
 
-async function loadReadmeNote(path: string): Promise<void> {
+/** 进入目录时弹窗说明自动打开；关掉后同一次访问不再重复弹。 */
+const popupOpen = ref(false)
+
+function readmeAt(position: ReadmePosition): ResolvedReadmeNote | null {
+  return readmeNotes.value.find((note) => note.position === position) ?? null
+}
+
+const popupNote = computed(() => readmeAt('popup'))
+
+async function loadReadmeNotes(path: string): Promise<void> {
   const current = ++noteRequestId
   try {
-    const note = await fetchReadmeNote(path)
+    const notes = await fetchReadmeNotesForPath(path)
     if (current === noteRequestId) {
-      readmeNote.value = note
+      readmeNotes.value = notes
+      popupOpen.value = notes.some((note) => note.position === 'popup')
     }
   } catch {
     if (current === noteRequestId) {
-      readmeNote.value = null
+      readmeNotes.value = []
+      popupOpen.value = false
     }
   }
 }
 
-watch(currentPath, (path) => void loadReadmeNote(path), { immediate: true })
+watch(currentPath, (path) => void loadReadmeNotes(path), { immediate: true })
 
 /** 内容区头部搜索：回车或点图标跳转到全站搜索页，关键词放进路由便于分享。 */
 const headSearch = ref('')
@@ -876,7 +891,8 @@ function handleUploadCommand(command: string): void {
       </button>
     </div>
 
-    <ReadmePanel v-if="readmeNote !== null" :note="readmeNote" />
+    <!-- 顶部目录说明：显示在文件列表上方 -->
+    <ReadmePanel v-if="readmeAt('top')" :note="readmeAt('top')!" />
 
     <div v-if="error" class="error-bar" data-testid="files-error">
       <Icon icon="mdi-alert-circle-outline" :size="18" />
@@ -928,6 +944,24 @@ function handleUploadCommand(command: string): void {
         aria-label="分页"
       />
     </div>
+
+    <!-- 底部目录说明：显示在文件列表下方 -->
+    <ReadmePanel v-if="readmeAt('bottom')" :note="readmeAt('bottom')!" />
+
+    <!-- 弹窗目录说明：进入目录时自动弹出，可关闭 -->
+    <el-dialog
+      v-model="popupOpen"
+      title="目录说明"
+      width="560px"
+      align-center
+      class="readme-popup-dialog"
+      data-testid="readme-popup"
+    >
+      <ReadmePanel v-if="popupNote" :note="popupNote" variant="plain" />
+      <template #footer>
+        <el-button type="primary" @click="popupOpen = false">知道了</el-button>
+      </template>
+    </el-dialog>
 
     <!-- 对话框 -->
     <NewFolderDialog

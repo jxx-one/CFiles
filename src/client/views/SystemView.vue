@@ -41,7 +41,7 @@ const rows = computed(() => {
 
   const { settings, uploadMode, partSizeMiB, build } = current
   return [
-    { label: '站点标题', value: settings.title || 'CFiles', icon: 'mdi-format-title' },
+    { label: '站点标题', value: settings.title || '云窝窝', icon: 'mdi-format-title' },
     {
       label: '上传模式',
       value: uploadMode === 'worker' ? 'Worker 中转' : '预签名直传',

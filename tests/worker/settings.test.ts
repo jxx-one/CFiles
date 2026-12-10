@@ -70,7 +70,7 @@ beforeEach(() => {
 describe('defaultSiteSettings', () => {
   it('matches the values fixed by the design document', () => {
     expect(defaultSiteSettings).toEqual({
-      title: 'CFiles',
+      title: '云窝窝',
       logo: { light: '', dark: '' },
       footer: '',
       background: { light: '', dark: '' },
@@ -331,12 +331,12 @@ describe('settings cache', () => {
       vi.setSystemTime(1_000_000)
       clearSettingsCache()
 
-      await expect(getSiteSettings(env)).resolves.toMatchObject({ title: 'CFiles' })
+      await expect(getSiteSettings(env)).resolves.toMatchObject({ title: '云窝窝' })
 
       await writeRawSiteRow({ title: '新的标题' })
 
       // Still cached: the direct write must not be visible yet.
-      await expect(getSiteSettings(env)).resolves.toMatchObject({ title: 'CFiles' })
+      await expect(getSiteSettings(env)).resolves.toMatchObject({ title: '云窝窝' })
 
       vi.setSystemTime(1_000_000 + 30_001)
       await expect(getSiteSettings(env)).resolves.toMatchObject({ title: '新的标题' })
@@ -349,7 +349,7 @@ describe('settings cache', () => {
     await getSiteSettings(env)
     await writeRawSiteRow({ title: '清缓存之后' })
 
-    expect((await getSiteSettings(env)).title).toBe('CFiles')
+    expect((await getSiteSettings(env)).title).toBe('云窝窝')
     clearSettingsCache()
     expect((await getSiteSettings(env)).title).toBe('清缓存之后')
   })

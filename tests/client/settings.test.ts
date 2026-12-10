@@ -134,7 +134,7 @@ describe('theme helpers', () => {
     expect(document.title).toBe('我的网盘')
   })
 
-  it('applyCssVars clears empty backgrounds and falls back to the CFiles title', () => {
+  it('applyCssVars clears empty backgrounds and falls back to the default title', () => {
     const settings = cloneSettings()
     settings.title = ''
     settings.background = { light: '', dark: '' }
@@ -143,7 +143,7 @@ describe('theme helpers', () => {
     applyCssVars(settings, root)
 
     expect(root.style.getPropertyValue('--cfiles-bg')).toBe('none')
-    expect(document.title).toBe('CFiles')
+    expect(document.title).toBe('云窝窝')
   })
 
   it('setThemeMode writes data-theme, the dark class and the stored choice', () => {

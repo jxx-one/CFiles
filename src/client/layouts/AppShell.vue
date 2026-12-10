@@ -14,7 +14,7 @@ const settingsStore = useSettingsStore()
 const app = useAppStore()
 const { mode, cycle } = useTheme()
 
-const siteTitle = computed(() => settingsStore.effective.title || 'CFiles')
+const siteTitle = computed(() => settingsStore.effective.title || '云窝窝')
 
 /** 顶栏搜索：只提交非空关键词，条件放进路由便于分享和刷新。 */
 const searchQuery = ref('')
@@ -85,7 +85,8 @@ const menus = [
 const breadcrumb = computed(() => {
   const title =
     typeof route.meta.title === 'string' ? route.meta.title : '总览'
-  return ['CFiles', title]
+  // 第一段跟随站点标题（默认「云窝窝」），管理员改了标题后面包屑一起变。
+  return [siteTitle.value, title]
 })
 
 const isActive = (path: string): boolean => {

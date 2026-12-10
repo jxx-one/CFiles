@@ -49,7 +49,7 @@ import {
   deleteReadmeNote,
   getReadmeNote,
   listReadmeNotes,
-  resolveReadmeNote,
+  resolveReadmeNotes,
   updateReadmeNote,
 } from './readmes'
 import type { DownloadRange, ShareItem } from '../shared/types'
@@ -586,7 +586,7 @@ app.get('/api/readme-notes/:id', async (c) => {
   return c.json({ note: await getReadmeNote(c.env, c.req.param('id')) })
 })
 
-/** Admin: 新建一条目录说明。同一目录只能有一条。 */
+/** Admin: 新建一条目录说明。同一目录的同一位置只能有一条。 */
 app.post('/api/readme-notes', async (c) => {
   await requireAdminMutation(c)
   const body = await readJsonBody(c)
@@ -596,12 +596,13 @@ app.post('/api/readme-notes', async (c) => {
   const note = await createReadmeNote(c.env, {
     path: body.path,
     content: body.content,
+    position: body.position,
     recursive: body.recursive,
   })
   return c.json({ note }, 201)
 })
 
-/** Admin: 修改内容、目标目录或“子目录也显示”。 */
+/** Admin: 修改内容、目标目录、位置或“子目录也显示”。 */
 app.put('/api/readme-notes/:id', async (c) => {
   await requireAdminMutation(c)
   const body = await readJsonBody(c)
@@ -611,6 +612,7 @@ app.put('/api/readme-notes/:id', async (c) => {
   const note = await updateReadmeNote(c.env, c.req.param('id'), {
     path: body.path,
     content: body.content,
+    position: body.position,
     recursive: body.recursive,
   })
   return c.json({ note })
@@ -624,10 +626,10 @@ app.delete('/api/readme-notes/:id', async (c) => {
 })
 
 /**
- * Public or admin: 某个目录实际生效的说明。
+ * Public or admin: 某个目录实际生效的说明，每个位置（顶部/底部/弹窗）最多一条。
  *
- * 目录自己没有说明时，会返回最近的、开启了“子目录也显示”的祖先说明；
- * 全局开关关闭或目录不可读时返回 `null`。
+ * 目录自己某位置没有说明时，会返回该位置最近的、开启了“子目录也显示”的祖先
+ * 说明；全局开关关闭或目录不可读时返回空数组。
  */
 app.get('/api/readme-note', async (c) => {
   const path = c.req.query('path')
@@ -635,7 +637,7 @@ app.get('/api/readme-note', async (c) => {
     throw new ApiError('INVALID_QUERY', 400, '缺少 path 参数')
   }
   const isAdmin = await readSession(c.req.raw, c.env)
-  return c.json({ note: await resolveReadmeNote(c.env, path, isAdmin) })
+  return c.json({ notes: await resolveReadmeNotes(c.env, path, isAdmin) })
 })
 
 /**

@@ -132,9 +132,9 @@ export const shares = sqliteTable(
  * 目录说明（README）。
  *
  * 内容存在数据库里，不是磁盘上的文件：管理员在后台给某个目录写一段 Markdown
- * 说明，访客/管理员浏览该目录时渲染在文件列表下方，文件列表里不会出现任何
- * 说明文件。`recursive = 1` 时，该目录的所有子目录也会显示这段说明（子目录
- * 有自己的说明时以自己的为准）。
+ * 说明。一个目录最多三条：`top` 显示在文件列表上方、`bottom` 显示在下方、
+ * `popup` 在进入目录时弹窗展示（每个位置各一条，由 (path, position) 唯一索引
+ * 保证）。`recursive = 1` 时，该目录的所有子目录也会显示这段说明。
  */
 export const readmeNotes = sqliteTable(
   'readme_notes',
@@ -146,12 +146,18 @@ export const readmeNotes = sqliteTable(
     name: text('name').notNull(),
     /** Markdown 原文，长度上限由接口校验（256KB）。 */
     content: text('content').notNull(),
+    /** 展示位置：文件列表上方 / 下方 / 进入目录时弹窗。 */
+    position: text('position', { enum: ['top', 'bottom', 'popup'] })
+      .notNull()
+      .default('top'),
     /** 1 = 子目录也显示这段说明，0 = 只在当前目录显示。 */
     recursive: integer('recursive').notNull().default(0),
     createdAt: integer('created_at').notNull(),
     updatedAt: integer('updated_at').notNull(),
   },
-  (table) => [uniqueIndex('readme_notes_path_unique').on(table.path)],
+  (table) => [
+    uniqueIndex('readme_notes_path_position_unique').on(table.path, table.position),
+  ],
 )
 
 /**

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import type { ReadmeNote, ReadmeNoteSummary } from '../../shared/types'
+import type { ReadmeNoteSummary, ReadmePosition } from '../../shared/types'
 import { ApiError } from '../api/client'
 import {
   createReadmeNote,
@@ -18,10 +18,21 @@ import Icon from '../components/ui/Icon.vue'
 /**
  * 目录说明管理页。
  *
- * 说明内容存在数据库里，按目录挂载：可以给任意文件夹写一段 Markdown，
+ * 说明内容存在数据库里，按目录 + 位置挂载：同一目录最多三条，分别是文件列表
+ * 上方（顶部）、下方（底部）、进入目录时弹窗（弹窗），每个位置最多一条。
  * 选择“子目录也显示”后，它下面的所有子目录都会看到这段说明（子目录自己有
- * 说明时以自己的为准）。说明不会出现在文件列表里。
+ * 同位置说明时以自己的为准）。说明不会出现在文件列表里。
  */
+
+const POSITIONS: { value: ReadmePosition; label: string; hint: string; icon: string }[] = [
+  { value: 'top', label: '顶部', hint: '文件列表上方', icon: 'mdi-arrow-up-bold-box-outline' },
+  { value: 'bottom', label: '底部', hint: '文件列表下方', icon: 'mdi-arrow-down-bold-box-outline' },
+  { value: 'popup', label: '弹窗', hint: '进入目录时弹出', icon: 'mdi-message-badge-outline' },
+]
+
+function positionLabel(value: ReadmePosition): string {
+  return POSITIONS.find((item) => item.value === value)?.label ?? '顶部'
+}
 
 const notes = ref<ReadmeNoteSummary[]>([])
 const loading = ref(true)
@@ -34,6 +45,7 @@ const pickerOpen = ref(false)
 const editingId = ref<string | null>(null)
 const draftPath = ref('/')
 const draftContent = ref('')
+const draftPosition = ref<ReadmePosition>('top')
 const draftRecursive = ref(false)
 const saving = ref(false)
 const formError = ref('')
@@ -77,6 +89,7 @@ function openCreate(): void {
   editingId.value = null
   draftPath.value = '/'
   draftContent.value = ''
+  draftPosition.value = 'top'
   draftRecursive.value = false
   formError.value = ''
   dialogOpen.value = true
@@ -85,6 +98,7 @@ function openCreate(): void {
 async function openEdit(note: ReadmeNoteSummary): Promise<void> {
   editingId.value = note.id
   draftPath.value = note.path
+  draftPosition.value = note.position
   draftRecursive.value = note.recursive
   draftContent.value = ''
   formError.value = ''
@@ -95,6 +109,7 @@ async function openEdit(note: ReadmeNoteSummary): Promise<void> {
     if (editingId.value === note.id) {
       draftPath.value = detail.path
       draftContent.value = detail.content
+      draftPosition.value = detail.position
       draftRecursive.value = detail.recursive
     }
   } catch (caught) {
@@ -125,6 +140,7 @@ async function save(): Promise<void> {
   const input = {
     path: draftPath.value,
     content: draftContent.value,
+    position: draftPosition.value,
     recursive: draftRecursive.value,
   }
   try {
@@ -173,7 +189,8 @@ async function confirmDelete(): Promise<void> {
       <div>
         <h1>目录说明</h1>
         <p>
-          按目录写 Markdown 说明，浏览该目录时显示在文件列表下方；说明存在数据库里，不会出现在文件中。
+          按目录写 Markdown 说明，可选择放在文件列表上方、下方，或进入目录时弹窗；
+          一个目录每个位置最多一条。说明存在数据库里，不会出现在文件中。
         </p>
       </div>
       <div class="head-actions">
@@ -218,6 +235,7 @@ async function confirmDelete(): Promise<void> {
           <thead>
             <tr>
               <th scope="col">目录</th>
+              <th scope="col">位置</th>
               <th scope="col">子目录继承</th>
               <th scope="col">内容摘要</th>
               <th scope="col">更新时间</th>
@@ -231,7 +249,12 @@ async function confirmDelete(): Promise<void> {
                 <span class="path-dir">{{ note.name }}</span>
               </td>
               <td>
-                <span class="tag" :class="note.recursive ? 'tag--info' : 'tag--neutral'">
+                <span class="tag tag--info" data-testid="readme-position">
+                  {{ positionLabel(note.position) }}
+                </span>
+              </td>
+              <td>
+                <span class="tag" :class="note.recursive ? 'tag--success' : 'tag--neutral'">
                   {{ note.recursive ? '是' : '否' }}
                 </span>
               </td>
@@ -279,6 +302,26 @@ async function confirmDelete(): Promise<void> {
             选择文件夹
           </el-button>
         </div>
+      </div>
+
+      <div class="form-row">
+        <span class="form-label">展示位置</span>
+        <div class="position-options" data-testid="readme-position-options">
+          <button
+            v-for="option in POSITIONS"
+            :key="option.value"
+            type="button"
+            class="position-option"
+            :class="{ 'is-active': draftPosition === option.value }"
+            :data-testid="`readme-position-${option.value}`"
+            @click="draftPosition = option.value"
+          >
+            <Icon :icon="option.icon" :size="16" class="position-icon" />
+            <span class="position-main">{{ option.label }}</span>
+            <span class="position-hint">{{ option.hint }}</span>
+          </button>
+        </div>
+        <div class="form-hint">同一个目录每个位置最多一条说明</div>
       </div>
 
       <div class="form-row">
@@ -496,6 +539,55 @@ async function confirmDelete(): Promise<void> {
   color: var(--danger);
 }
 
+/* 展示位置：三张可点的卡片，比下拉更直观 */
+.position-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.position-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.position-option:hover {
+  border-color: var(--border-strong);
+}
+
+.position-option.is-active {
+  border-color: var(--primary);
+  background: var(--primary-weak);
+}
+
+.position-icon {
+  color: var(--text-2);
+}
+
+.position-option.is-active .position-icon {
+  color: var(--primary);
+}
+
+.position-main {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-1);
+}
+
+.position-hint {
+  font-size: 12px;
+  color: var(--text-3);
+}
+
 .path-picker {
   display: flex;
   align-items: center;
@@ -572,8 +664,9 @@ async function confirmDelete(): Promise<void> {
     grid-template-columns: auto minmax(0, 1fr);
     grid-template-areas:
       'path path'
-      'recursive time'
+      'position recursive'
       'excerpt excerpt'
+      'time time'
       'actions actions';
     gap: 4px 8px;
     padding: 12px 0;
@@ -596,24 +689,32 @@ async function confirmDelete(): Promise<void> {
   }
 
   .data-table td:nth-child(2) {
-    grid-area: recursive;
+    grid-area: position;
   }
 
   .data-table td:nth-child(3) {
+    grid-area: recursive;
+  }
+
+  .data-table td:nth-child(4) {
     grid-area: excerpt;
     max-width: 100%;
   }
 
-  .data-table td:nth-child(4) {
+  .data-table td:nth-child(5) {
     grid-area: time;
-    text-align: right;
+    text-align: left;
   }
 
-  .data-table td:nth-child(5) {
+  .data-table td:nth-child(6) {
     grid-area: actions;
     width: auto;
     text-align: left;
     padding-top: 2px;
+  }
+
+  .position-options {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 </style>

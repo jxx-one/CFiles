@@ -1,6 +1,7 @@
 import type {
   ReadmeNote,
   ReadmeNoteSummary,
+  ReadmePosition,
   ResolvedReadmeNote,
 } from '../../shared/types'
 import { api } from './client'
@@ -8,9 +9,11 @@ import { api } from './client'
 /**
  * 目录说明接口。
  *
- * 说明内容存在数据库里；浏览目录时用 `fetchReadmeNote(path)` 拿“实际生效”
- * 的那一条（自己的说明，或祖先里最近一条开启继承的说明）。
+ * 说明内容存在数据库里；浏览目录时用 `fetchReadmeNotesForPath(path)` 拿“实际
+ * 生效”的说明（每个位置最多一条：顶部 / 底部 / 弹窗）。
  */
+
+export const README_POSITIONS: readonly ReadmePosition[] = ['top', 'bottom', 'popup']
 
 function toText(value: unknown, fallback = ''): string {
   return typeof value === 'string' ? value : fallback
@@ -18,6 +21,10 @@ function toText(value: unknown, fallback = ''): string {
 
 function toNumber(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : 0
+}
+
+function normalizePosition(value: unknown): ReadmePosition {
+  return value === 'bottom' || value === 'popup' ? value : 'top'
 }
 
 function normalizeNote(raw: unknown): ReadmeNote | null {
@@ -33,25 +40,35 @@ function normalizeNote(raw: unknown): ReadmeNote | null {
     path: source.path,
     name: toText(source.name, source.path),
     content: toText(source.content),
+    position: normalizePosition(source.position),
     recursive: source.recursive === true,
     createdAt: toNumber(source.createdAt),
     updatedAt: toNumber(source.updatedAt),
   }
 }
 
-/** 某个目录实际生效的说明；没有时返回 `null`。 */
-export async function fetchReadmeNote(
+/** 某个目录实际生效的说明（按 top → bottom → popup 排序，最多三条）。 */
+export async function fetchReadmeNotesForPath(
   path: string,
-): Promise<ResolvedReadmeNote | null> {
-  const raw = await api.get<{ note?: unknown }>(
+): Promise<ResolvedReadmeNote[]> {
+  const raw = await api.get<{ notes?: unknown }>(
     `/api/readme-note?path=${encodeURIComponent(path)}`,
   )
-  const note = normalizeNote(raw?.note)
-  if (note === null) {
-    return null
-  }
-  const source = (raw?.note ?? {}) as Partial<ResolvedReadmeNote>
-  return { ...note, sourcePath: toText(source.sourcePath, note.path) }
+  const items = Array.isArray(raw?.notes) ? raw.notes : []
+  return items
+    .map((item) => {
+      const note = normalizeNote(item)
+      if (note === null) {
+        return null
+      }
+      const source = (item ?? {}) as Partial<ResolvedReadmeNote>
+      return { ...note, sourcePath: toText(source.sourcePath, note.path) }
+    })
+    .filter((note): note is ResolvedReadmeNote => note !== null)
+    .sort(
+      (left, right) =>
+        README_POSITIONS.indexOf(left.position) - README_POSITIONS.indexOf(right.position),
+    )
 }
 
 /** 管理端列表（只有摘要，不含全文）。 */
@@ -64,6 +81,7 @@ export async function fetchReadmeNotes(): Promise<ReadmeNoteSummary[]> {
       id: toText(source.id) || `note-${index}`,
       path: toText(source.path),
       name: toText(source.name, toText(source.path, '/')),
+      position: normalizePosition(source.position),
       recursive: source.recursive === true,
       updatedAt: toNumber(source.updatedAt),
       excerpt: toText(source.excerpt),
@@ -86,6 +104,7 @@ export async function fetchReadmeNoteDetail(id: string): Promise<ReadmeNote> {
 export interface ReadmeNoteInput {
   path: string
   content: string
+  position: ReadmePosition
   recursive: boolean
 }
 

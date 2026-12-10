@@ -630,6 +630,7 @@ describe('ReadmePanel', () => {
       path: '/Docs',
       name: 'Docs',
       content: '# 目录说明\n\n正文内容',
+      position: 'top',
       recursive: false,
       createdAt: Date.UTC(2026, 0, 2, 3, 4),
       updatedAt: Date.UTC(2026, 0, 2, 3, 4),
@@ -648,6 +649,15 @@ describe('ReadmePanel', () => {
     expect(wrapper.text()).toContain('目录说明')
     expect(html).not.toContain('<script')
     expect(html).not.toContain('alert(1)')
+  })
+
+  it('shows the position label', async () => {
+    const { wrapper } = await mountView(ReadmePanel, {
+      note: note({ position: 'popup' }),
+    })
+    await settle()
+
+    expect(wrapper.text()).toContain('弹窗')
   })
 
   it('labels an inherited note with its source directory', async () => {
@@ -681,6 +691,7 @@ describe('ReadmesView', () => {
       id: 'note-1',
       path: '/Docs',
       name: 'Docs',
+      position: 'top',
       recursive: true,
       updatedAt: Date.UTC(2026, 0, 2, 3, 4),
       excerpt: '目录说明',
@@ -700,9 +711,17 @@ describe('ReadmesView', () => {
         const body = JSON.parse(String(init?.body)) as {
           path: string
           content: string
+          position: string
           recursive: boolean
         }
-        items = [summary({ id: 'note-2', path: body.path, excerpt: body.content })]
+        items = [
+          summary({
+            id: 'note-2',
+            path: body.path,
+            position: body.position,
+            excerpt: body.content,
+          }),
+        ]
         return jsonResponse({ note: { id: 'note-2', ...body } }, 201)
       }
       return jsonResponse({})
@@ -719,6 +738,8 @@ describe('ReadmesView', () => {
     await wrapper.get('[data-testid="readme-create"]').trigger('click')
     await settle()
 
+    // 默认顶部，切到弹窗位置后再保存。
+    await wrapper.get('[data-testid="readme-position-popup"]').trigger('click')
     await wrapper.get('[data-testid="readme-content"]').setValue('# 新说明')
     await settle()
     await wrapper.get('[data-testid="readme-save"]').trigger('click')
@@ -732,6 +753,7 @@ describe('ReadmesView', () => {
     expect(JSON.parse(String(post?.[1]?.body))).toEqual({
       path: '/',
       content: '# 新说明',
+      position: 'popup',
       recursive: false,
     })
     expect(await wrapper.find('[data-testid="readmes-toast"]').text()).toContain('已添加')
@@ -773,7 +795,8 @@ describe('ReadmesView', () => {
   })
 })
 
-describe('role-aware router', () => {  function mountRouter(isAdmin: boolean): Router {
+describe('role-aware router', () => {
+  function mountRouter(isAdmin: boolean): Router {
     const pinia = createPinia()
     useAuthStore(pinia).isAdmin = isAdmin
     return createAppRouter(pinia, createMemoryHistory())

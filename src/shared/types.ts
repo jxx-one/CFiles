@@ -35,6 +35,9 @@ export interface BreadcrumbItem {
   path: string
 }
 
+/** 目录说明的展示位置。 */
+export type ReadmePosition = 'top' | 'bottom' | 'popup'
+
 /** 一条目录说明（内容存在数据库里，不是磁盘文件）。 */
 export interface ReadmeNote {
   id: string
@@ -44,6 +47,8 @@ export interface ReadmeNote {
   name: string
   /** Markdown 原文。 */
   content: string
+  /** 展示位置：文件列表上方 / 下方 / 进入目录时弹窗。 */
+  position: ReadmePosition
   /** 是否对子目录也生效。 */
   recursive: boolean
   createdAt: number
@@ -55,6 +60,7 @@ export interface ReadmeNoteSummary {
   id: string
   path: string
   name: string
+  position: ReadmePosition
   recursive: boolean
   updatedAt: number
   /** 正文前若干字符，供列表预览。 */
@@ -69,9 +75,9 @@ export interface ResolvedReadmeNote extends ReadmeNote {
   sourcePath: string
 }
 
-/** `GET /api/readme-note` 的响应。 */
+/** `GET /api/readme-note` 的响应：每个位置最多一条，最多三条。 */
 export interface ReadmeNoteResponse {
-  note: ResolvedReadmeNote | null
+  notes: ResolvedReadmeNote[]
 }
 
 /** 目录说明的全局开关。 */

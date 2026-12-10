@@ -162,7 +162,7 @@ function archiveName(root: string): string {
     return '全部文件.zip'
   }
   const base = root.split('/').filter((segment) => segment !== '').at(-1)
-  return `${base ?? 'CFiles'}.zip`
+  return `${base ?? '云窝窝'}.zip`
 }
 
 function memoryLimitError(bytes: number, limitMiB: number): Error {
